@@ -166,12 +166,24 @@ impl Repo {
         source: &str,
         extra: &[(&str, Option<&str>)],
     ) -> (Output, String) {
+        self.github_event(
+            args,
+            serde_json::json!({ "body": body, "head": { "sha": source } }),
+            source,
+            extra,
+        )
+    }
+
+    fn github_event(
+        &self,
+        args: &[&str],
+        pull_request: serde_json::Value,
+        source: &str,
+        extra: &[(&str, Option<&str>)],
+    ) -> (Output, String) {
         self.write(
             ".git/event.json",
-            serde_json::to_vec(&serde_json::json!({
-                "pull_request": { "body": body, "head": { "sha": source } }
-            }))
-            .unwrap(),
+            serde_json::to_vec(&serde_json::json!({ "pull_request": pull_request })).unwrap(),
         );
         self.write(".git/output", "");
         let mut command = Command::new(env!("CARGO_BIN_EXE_already-tested"));
@@ -183,6 +195,8 @@ impl Repo {
             .env("GITHUB_OUTPUT", self.path().join(".git/output"))
             .env_remove("GITHUB_STEP_SUMMARY")
             .env("GITHUB_WORKSPACE", self.path())
+            .env("GITHUB_SERVER_URL", "https://github.com")
+            .env("GITHUB_REPOSITORY", "owner/project")
             .env("GITHUB_SHA", source)
             .env(
                 "GITHUB_WORKFLOW_REF",
@@ -780,7 +794,7 @@ fn ci_defaults_to_github_and_preserves_the_action_compatibility_entry_point() {
     ] {
         let (result, output) = repo.github(&args, serde_json::json!(repo.claim()), &head, &[]);
         assert!(result.status.success(), "{args:?}");
-        assert_eq!(output, "skip=true\n", "{args:?}");
+        assert_eq!(output, "skip=true\nsignature=none\n", "{args:?}");
     }
 }
 
@@ -810,7 +824,7 @@ fn github_ci_accepts_shared_options_without_overriding_the_executing_workflow() 
         &[("INPUT_FILES", Some("missing"))],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
     for extra in [
         vec!["--workflow", ".github/workflows/other.yml"],
         vec!["--check", ""],
@@ -820,7 +834,7 @@ fn github_ci_accepts_shared_options_without_overriding_the_executing_workflow() 
         args.extend(extra);
         let (result, output) = repo.github(&args, serde_json::json!(repo.claim()), &head, &[]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
     }
 }
 
@@ -1435,19 +1449,19 @@ fn library_cli_and_action_complete_source_and_description_edit_round_trip() {
     assert!(verify_claim(Some(&body), &repo.options()).unwrap());
     let (result, output) = repo.action(body.clone().into(), &source, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
     let (result, output) = repo.action("Tests passed".into(), &source, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
     repo.write("src/add.rs", "changed committed source");
     let changed = repo.commit();
     let (result, output) = repo.action(body.into(), &changed, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
     let fresh = repo.claim();
     let (result, output) = repo.action(fresh.into(), &changed, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
 }
 
 #[test]
@@ -1476,7 +1490,10 @@ fn action_verifies_queued_merge_content_not_pr_head_or_checkout() {
         let index = fs::read(repo.path().join(".git/index")).unwrap();
         let status = repo.git(&["status", "--porcelain"]);
         let summary = repo.path().join(".git/summary");
-        for (body, expected) in [(claim, "skip=false\n"), (merged_claim, "skip=true\n")] {
+        for (body, expected) in [
+            (claim, "skip=false\nsignature=none\n"),
+            (merged_claim, "skip=true\nsignature=none\n"),
+        ] {
             repo.write(".git/summary", "");
             let (result, output) = repo.action(
                 body.into(),
@@ -1525,7 +1542,7 @@ fn action_reuses_claims_for_equivalent_merge_content_and_unselected_base_changes
             &[("GITHUB_SHA", Some(&merged)), ("INPUT_FILES", Some(files))],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=true\n");
+        assert_eq!(output, "skip=true\nsignature=none\n");
     }
 }
 
@@ -1553,13 +1570,13 @@ fn blanket_claim_defaults_round_trip_without_inferring_blanket_from_named_claims
     ] {
         let (result, output) = repo.action(claim.into(), &source, &[("INPUT_CHECK", check)]);
         assert!(result.status.success());
-        assert_eq!(output, format!("skip={expected}\n"));
+        assert_eq!(output, format!("skip={expected}\nsignature=none\n"));
     }
     repo.write("src/add.rs", "changed source");
     let changed = repo.commit();
     let (result, output) = repo.action(body.into(), &changed, &[("INPUT_CHECK", None)]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
 }
 
 #[test]
@@ -1624,7 +1641,7 @@ fn glob_claims_keep_canonical_hash_binding_and_never_union_partial_claims() {
     let source = repo.git(&["rev-parse", "HEAD"]);
     let (result, output) = repo.action(claim.into(), &source, &[("INPUT_CHECK", Some("test-l*"))]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
 }
 
 #[test]
@@ -1670,7 +1687,7 @@ fn check_glob_resource_limits_request_normal_ci() {
     let source = repo.git(&["rev-parse", "HEAD"]);
     let (result, output) = repo.action(body.into(), &source, &[("INPUT_CHECK", None)]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
     assert!(
         String::from_utf8(result.stdout)
             .unwrap()
@@ -1691,7 +1708,7 @@ fn blanket_claim_binds_workflow_and_filters_and_never_skips_pushes() {
     ];
     let (result, output) = repo.action(claim.clone().into(), &source, &extra);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
     for overrides in [
         vec![("INPUT_FILES", Some(""))],
         vec![("GITHUB_EVENT_NAME", Some("push"))],
@@ -1704,13 +1721,13 @@ fn blanket_claim_binds_workflow_and_filters_and_never_skips_pushes() {
         inputs.extend(overrides);
         let (result, output) = repo.action(claim.clone().into(), &source, &inputs);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
     }
     repo.write(WORKFLOW, "name: Changed workflow\n");
     repo.commit();
     let (result, output) = repo.action(claim.into(), &source, &extra);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
 }
 
 #[test]
@@ -1726,7 +1743,7 @@ fn action_binds_filters_identity_and_actual_executing_workflow_not_checkout() {
         &[("INPUT_FILES", Some("\r\n\u{feff} src/**\u{feff}\r\n\n"))],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
     for extra in [
         vec![],
         vec![
@@ -1736,7 +1753,7 @@ fn action_binds_filters_identity_and_actual_executing_workflow_not_checkout() {
     ] {
         let (result, output) = repo.action(claim.clone().into(), &source, &extra);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
     }
     repo.write(
         "README.md",
@@ -1752,12 +1769,12 @@ fn action_binds_filters_identity_and_actual_executing_workflow_not_checkout() {
         ],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
     repo.write(WORKFLOW, "name: Workflow changed on base\n");
     repo.commit();
     let (result, output) = repo.action(claim.into(), &source, &[("INPUT_FILES", Some("src/**"))]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
 }
 
 #[test]
@@ -1786,21 +1803,50 @@ fn action_summaries_report_exact_glob_and_blanket_matches_without_copying_metada
             &[("GITHUB_STEP_SUMMARY", Some(path)), ("INPUT_CHECK", gate)],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=true\n");
+        assert_eq!(output, "skip=true\nsignature=none\n");
         let report = fs::read_to_string(&summary).unwrap();
         assert!(report.starts_with("Earlier step.\n\n### Already Tested\n"));
         assert!(report.contains("Matching local claim; gated work may be skipped."));
-        assert!(report.contains(&format!("| Workflow | ` {WORKFLOW} ` |")));
+        let workflow_commit = repo.git(&["rev-parse", "HEAD"]);
+        assert!(report.contains(&format!(
+            "| Workflow | [` {WORKFLOW} `](https://github.com/owner/project/blob/{workflow_commit}/{WORKFLOW}) |"
+        )));
         let displayed_gate = if gate.is_none_or(str::is_empty) {
             "` * `"
         } else {
             "` unit `"
         };
         assert!(report.contains(&format!("| Gate | {displayed_gate} |")));
-        assert!(report.contains(&format!("| Source commit | ` {source} ` |")));
+        assert!(report.contains(&format!(
+            "| Source commit | [` {source} `](https://github.com/owner/project/commit/{source}) |"
+        )));
         assert!(report.contains(&format!("| Matched claim | {displayed_scope} |")));
         assert!(report.contains("Claims are trusted statements, not proof that tests ran."));
         assert!(!report.contains("DO_NOT_COPY_METADATA"));
+    }
+    // Without a plausible repository, values are shown without links.
+    let claim = create_claim(&Options::new(repo.path(), WORKFLOW, "unit")).unwrap();
+    for repository in [None, Some("owner/project](https://bad.invalid)")] {
+        repo.write(".git/summary", "");
+        let (result, _) = repo.action(
+            claim.clone().into(),
+            &source,
+            &[
+                ("GITHUB_STEP_SUMMARY", Some(path)),
+                ("GITHUB_REPOSITORY", repository),
+            ],
+        );
+        assert!(result.status.success());
+        let report = fs::read_to_string(&summary).unwrap();
+        assert!(
+            report.contains(&format!("| Workflow | ` {WORKFLOW} ` |")),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!("| Source commit | ` {source} ` |")),
+            "{report}"
+        );
+        assert!(!report.contains("bad.invalid"), "{report}");
     }
 }
 
@@ -1817,7 +1863,7 @@ fn action_summaries_explain_fallbacks_without_guessing_why_a_claim_is_stale() {
         let (result, output) =
             repo.action(body.into(), &source, &[("GITHUB_STEP_SUMMARY", Some(path))]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
         let report = fs::read_to_string(&summary).unwrap();
         assert!(report.contains("Run CI normally."));
         assert!(
@@ -1848,7 +1894,7 @@ fn action_summaries_explain_fallbacks_without_guessing_why_a_claim_is_stale() {
             &[("GITHUB_STEP_SUMMARY", Some(path)), extra],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
         let report = fs::read_to_string(&summary).unwrap();
         assert!(report.contains("Run CI normally."));
         assert!(report.contains(expected), "{report}");
@@ -1866,7 +1912,7 @@ fn action_summaries_explain_fallbacks_without_guessing_why_a_claim_is_stale() {
         ],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\n");
+    assert_eq!(output, "skip=false\nsignature=none\n");
     let report = fs::read_to_string(&summary).unwrap();
     assert!(report.contains("Verification failed:"));
     assert!(report.contains("... `"));
@@ -1895,8 +1941,8 @@ fn summary_writes_append_and_never_change_the_action_decision_or_mask_output_err
         repo.path().join("missing/summary"),
     ] {
         for (body, expected) in [
-            (claim.as_str(), "skip=true\n"),
-            ("No claim.", "skip=false\n"),
+            (claim.as_str(), "skip=true\nsignature=none\n"),
+            ("No claim.", "skip=false\nsignature=none\n"),
         ] {
             let (result, output) = repo.action(
                 body.into(),
@@ -1914,7 +1960,7 @@ fn summary_writes_append_and_never_change_the_action_decision_or_mask_output_err
     }
     let (result, output) = repo.action(claim.clone().into(), &source, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\n");
+    assert_eq!(output, "skip=true\nsignature=none\n");
     assert!(result.stderr.is_empty());
     assert_eq!(fs::read_to_string(&summary).unwrap(), previous);
     let (result, _) = repo.action(
@@ -1956,7 +2002,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
             "{name}: {}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
         let log = String::from_utf8(result.stdout).unwrap();
         assert!(log.contains("Running CI normally."), "{name}: {log}");
         assert_eq!(log.lines().count(), 2);
@@ -1964,7 +2010,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
     for source in ["--help", &"0".repeat(40)] {
         let (result, output) = repo.action(claim.clone().into(), source, &[]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
         assert!(
             String::from_utf8(result.stdout)
                 .unwrap()
@@ -1981,7 +2027,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
             ],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
         assert!(
             !String::from_utf8(result.stdout)
                 .unwrap()
@@ -1995,7 +2041,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
     ] {
         let (result, output) = repo.action(value, &source, &[]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\n");
+        assert_eq!(output, "skip=false\nsignature=none\n");
     }
     for output_path in [None, Some(repo.path().to_str().unwrap()), Some(missing)] {
         // A missing file itself is appendable; a missing parent is not.
@@ -2027,7 +2073,10 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
         &[("GITHUB_OUTPUT", Some(path.to_str().unwrap()))],
     );
     assert!(result.status.success());
-    assert_eq!(fs::read_to_string(path).unwrap(), "existing\nskip=true\n");
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "existing\nskip=true\nsignature=none\n"
+    );
 }
 
 #[test]
@@ -2042,4 +2091,561 @@ fn committed_blob_output_is_capped_at_64_mib() {
             .to_string()
             .contains("64 MiB")
     );
+}
+
+/// Serves fixed responses for a fake GitHub REST API and records requests.
+struct FakeGitHub {
+    url: String,
+    requests: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl FakeGitHub {
+    fn new(routes: Vec<(String, u16, String)>) -> Self {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                let target = request.split(' ').nth(1).unwrap_or_default().to_owned();
+                recorded.lock().unwrap().push(request);
+                let (status, body) = routes
+                    .iter()
+                    .find(|(path, _, _)| *path == target)
+                    .map_or((404, "{}".to_owned()), |(_, status, body)| {
+                        (*status, body.clone())
+                    });
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self { url, requests }
+    }
+
+    fn keys(login: &str, gpg: serde_json::Value, ssh: serde_json::Value) -> Self {
+        Self::new(vec![
+            (
+                format!("/users/{login}/gpg_keys?per_page=100&page=1"),
+                200,
+                gpg.to_string(),
+            ),
+            (
+                format!("/users/{login}/ssh_signing_keys?per_page=100&page=1"),
+                200,
+                ssh.to_string(),
+            ),
+        ])
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Repo {
+    /// Configure Git commit signing with a new SSH key, returning its public key.
+    fn ssh_signing(&self) -> String {
+        let key = self.path().join(".git/signing-key");
+        let _ = fs::remove_file(&key);
+        let _ = fs::remove_file(key.with_extension("pub"));
+        let output = Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "fixture", "-f"])
+            .arg(&key)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        self.git(&["config", "gpg.format", "ssh"]);
+        self.git(&["config", "user.signingkey", key.to_str().unwrap()]);
+        let public = fs::read_to_string(key.with_extension("pub")).unwrap();
+        public.split(' ').take(2).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Run the CLI without the developer's global and system Git settings.
+    fn signing_cli(&self, args: &[&str], gnupg: Option<&Path>) -> Output {
+        let global = self.path().join(".git/empty-global-config");
+        fs::write(&global, "").unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_already-tested"));
+        command
+            .args(args)
+            .current_dir(self.path())
+            .env("GIT_CONFIG_GLOBAL", global)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GITHUB_EVENT_NAME")
+            .env_remove("GITHUB_OUTPUT")
+            .env_remove("GITHUB_STEP_SUMMARY");
+        if let Some(home) = gnupg {
+            command.env("GNUPGHOME", home);
+        }
+        command.output().unwrap()
+    }
+
+    fn signed_action(
+        &self,
+        body: &str,
+        author: &str,
+        association: &str,
+        github: &FakeGitHub,
+        extra: &[(&str, Option<&str>)],
+    ) -> (String, String) {
+        let source = self.git(&["rev-parse", "HEAD"]);
+        let summary = self.path().join(".git/summary");
+        fs::write(&summary, "").unwrap();
+        let mut env = vec![
+            ("GITHUB_API_URL", Some(github.url.as_str())),
+            ("INPUT_TOKEN", Some("fixture-token")),
+            ("GITHUB_STEP_SUMMARY", Some(summary.to_str().unwrap())),
+        ];
+        env.extend_from_slice(extra);
+        let (result, output) = self.github_event(
+            &["action"],
+            serde_json::json!({
+                "body": body,
+                "head": { "sha": source },
+                "user": { "login": author },
+                "author_association": association,
+            }),
+            &source,
+            &env,
+        );
+        assert!(result.status.success(), "{result:?}");
+        let summary = fs::read_to_string(summary).unwrap();
+        (output, format!("{summary}\n{}", stdout(&result)))
+    }
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+const SIGNATURE: &str = already_tested::signature::SIGNATURE_PREFIX;
+
+#[test]
+fn ssh_signed_claims_are_labeled_and_can_be_required() {
+    let repo = Repo::new();
+    let public = repo.ssh_signing();
+    repo.git(&["config", "commit.gpgsign", "true"]);
+    let output = repo.signing_cli(&["claim", "--workflow", WORKFLOW, "--check", "unit"], None);
+    assert!(output.status.success(), "{output:?}");
+    let signed = stdout(&output);
+    let claim = repo.claim();
+    assert!(signed.contains(&format!("{claim}{SIGNATURE}")), "{signed}");
+    // The disclosure names the signing key, which verification later attributes.
+    let shown = signed
+        .split_once("- **Signature:** ` SSH key ")
+        .and_then(|(_, rest)| rest.split_once(" `\n"))
+        .map(|(key, _)| key.to_owned())
+        .unwrap_or_else(|| panic!("{signed}"));
+    assert!(shown.starts_with("SHA256:"), "{signed}");
+    let body = format!("Prose before.\n\n{signed}\nProse after.");
+    let github = FakeGitHub::keys(
+        "author",
+        serde_json::json!([]),
+        serde_json::json!([{ "id": 1, "key": public }]),
+    );
+    let (skip, summary) = repo.signed_action(&body, "author", "CONTRIBUTOR", &github, &[]);
+    assert_eq!(skip, "skip=true\nsignature=verified\n", "{summary}");
+    assert!(
+        summary.contains(&format!(
+            "| Signature | ✅ ` Signed by @author with SSH key {shown}. ` |"
+        )) && summary.contains(
+            "::notice title=Already Tested::Verified: Signed by @author with SSH key SHA256:"
+        ),
+        "{summary}"
+    );
+    let requests = github.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.contains("Bearer fixture-token")),
+        "{requests:?}"
+    );
+    let required = [("INPUT_REQUIRE_SIGNATURE", Some("true"))];
+    let (skip, summary) = repo.signed_action(&body, "author", "CONTRIBUTOR", &github, &required);
+    assert_eq!(skip, "skip=false\nsignature=verified\n");
+    assert!(summary.contains(
+        "Signed claims are required. @author does not have write access to this repository."
+    ));
+    assert!(summary.contains("✅ ` Signed by @author"));
+    assert!(summary.contains(
+        "::warning title=Already Tested::Signed claims are required; running CI normally. @author does not have write access to this repository."
+    ));
+    for association in ["OWNER", "MEMBER", "COLLABORATOR"] {
+        let (skip, _) = repo.signed_action(&body, "author", association, &github, &required);
+        assert_eq!(skip, "skip=true\nsignature=verified\n");
+    }
+    // Another account's keys, a tampered signature, and lookup failures are unverified.
+    let other = FakeGitHub::keys("other", serde_json::json!([]), serde_json::json!([]));
+    let encoded = signed
+        .split("\"signature\":\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let mut changed = encoded.to_owned().into_bytes();
+    let index = changed.len() / 2;
+    changed[index] = if changed[index] == b'A' { b'B' } else { b'A' };
+    let tampered = body.replace(encoded, std::str::from_utf8(&changed).unwrap());
+    let failing = FakeGitHub::new(Vec::new());
+    for (body, author, github, reason) in [
+        (
+            body.as_str(),
+            "other",
+            &other,
+            "does not match this claim or any SSH signing key of @other.",
+        ),
+        (
+            tampered.as_str(),
+            "author",
+            &github,
+            "Unverified: The signature",
+        ),
+        (
+            body.as_str(),
+            "author",
+            &failing,
+            "Could not fetch gpg_keys for @author:",
+        ),
+        (
+            body.as_str(),
+            "bad/login",
+            &github,
+            "@bad/login cannot have GitHub signing keys.",
+        ),
+    ] {
+        let (skip, summary) = repo.signed_action(body, author, "OWNER", github, &[]);
+        assert_eq!(skip, "skip=true\nsignature=unverified\n", "{summary}");
+        assert!(summary.contains("| Signature | ❌ ` "), "{summary}");
+        assert!(summary.contains(reason), "{summary}");
+        let (skip, summary) = repo.signed_action(body, author, "OWNER", github, &required);
+        assert_eq!(skip, "skip=false\nsignature=unverified\n");
+        assert!(
+            summary.contains(
+                "Signed claims are required. The matching claim's signature is unverified."
+            )
+        );
+    }
+    // Unsigned claims carry no label, fetch no keys, and cannot satisfy a requirement.
+    let quiet = FakeGitHub::new(Vec::new());
+    let (skip, summary) = repo.signed_action(&claim, "author", "OWNER", &quiet, &[]);
+    assert_eq!(skip, "skip=true\nsignature=none\n");
+    assert!(!summary.contains("| Signature |") && !summary.contains("::"));
+    let (skip, summary) = repo.signed_action(&claim, "author", "OWNER", &quiet, &required);
+    assert_eq!(skip, "skip=false\nsignature=none\n");
+    assert!(summary.contains("Signed claims are required. The matching claim is not signed."));
+    assert!(quiet.requests().is_empty());
+    // A verified copy later in the description satisfies the requirement.
+    let both = format!("{claim}\n{body}");
+    let (skip, _) = repo.signed_action(&both, "author", "OWNER", &github, &required);
+    assert_eq!(skip, "skip=true\nsignature=verified\n");
+    // A malformed attached signature is unverified, and invalid settings run CI.
+    let malformed = format!("{claim}{SIGNATURE}{{\"format\":\"x509\"}} -->");
+    let (skip, summary) = repo.signed_action(&malformed, "author", "OWNER", &github, &required);
+    assert_eq!(skip, "skip=false\nsignature=unverified\n");
+    assert!(
+        summary.contains("Unverified: The signature is malformed."),
+        "{summary}"
+    );
+    let (skip, summary) = repo.signed_action(
+        &body,
+        "author",
+        "OWNER",
+        &github,
+        &[("INPUT_REQUIRE_SIGNATURE", Some("yes"))],
+    );
+    assert_eq!(skip, "skip=false\nsignature=none\n");
+    assert!(
+        summary.contains("require-signature must be true or false."),
+        "{summary}"
+    );
+}
+
+#[test]
+fn claim_signing_follows_flags_then_already_tested_sign_then_commit_gpgsign() {
+    let repo = Repo::new();
+    repo.ssh_signing();
+    let signed = |args: &[&str]| {
+        let mut all = vec!["claim", "--workflow", WORKFLOW, "--raw"];
+        all.extend_from_slice(args);
+        let output = repo.signing_cli(&all, None);
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output).contains(SIGNATURE)
+    };
+    assert!(!signed(&[]));
+    assert!(signed(&["--sign"]));
+    repo.git(&["config", "commit.gpgsign", "true"]);
+    assert!(signed(&[]));
+    assert!(!signed(&["--no-sign"]));
+    repo.git(&["config", "already-tested.sign", "false"]);
+    assert!(!signed(&[]));
+    assert!(signed(&["--sign"]));
+    repo.git(&["config", "already-tested.sign", "true"]);
+    repo.git(&["config", "commit.gpgsign", "false"]);
+    assert!(signed(&[]));
+    let raw = stdout(&repo.signing_cli(&["claim", "--workflow", WORKFLOW, "--raw"], None));
+    let claim = create_claim(&Options::new(repo.path(), WORKFLOW, "*")).unwrap();
+    assert!(raw.starts_with(&format!("{claim}{SIGNATURE}")), "{raw}");
+    assert!(raw.trim_end().ends_with(" -->"));
+    for (args, config, error) in [
+        (
+            vec!["--sign", "--no-sign"],
+            None,
+            "--sign cannot be combined with --no-sign.",
+        ),
+        (
+            vec![],
+            Some(("gpg.format", "x509")),
+            "Claims cannot be signed with gpg.format x509; use openpgp or ssh.",
+        ),
+        (
+            vec![],
+            Some(("user.signingkey", "/missing/key")),
+            "Could not sign the claim with SSH:",
+        ),
+        (
+            vec![],
+            Some(("already-tested.sign", "maybe")),
+            "Git command failed:",
+        ),
+    ] {
+        let previous = config.map(|(key, _)| repo.git(&["config", key]));
+        if let Some((key, value)) = config {
+            repo.git(&["config", key, value]);
+        }
+        let mut all = vec!["claim", "--workflow", WORKFLOW];
+        all.extend(args);
+        let output = repo.signing_cli(&all, None);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(error),
+            "{output:?}"
+        );
+        if let (Some((key, _)), Some(previous)) = (config, previous) {
+            repo.git(&["config", key, &previous]);
+        }
+    }
+    let output = repo.signing_cli(&["verify", "--workflow", WORKFLOW, "--sign"], None);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--sign is only valid for claim."),
+        "{output:?}"
+    );
+    // `ci` runs the Action, which fails safe; isolate it from the runner's real outputs.
+    let source = repo.git(&["rev-parse", "HEAD"]);
+    let (result, written) = repo.github(&["ci", "--no-sign"], "".into(), &source, &[]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(written, "skip=false\nsignature=none\n");
+    assert!(
+        stdout(&result).contains("--no-sign is not valid for ci."),
+        "{result:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "Git for Windows' MSYS gpg treats native temporary paths as relative."
+)]
+fn openpgp_signed_claims_verify_against_paginated_github_gpg_keys() {
+    let repo = Repo::new();
+    let home = tempfile::tempdir().unwrap();
+    let gpg = |args: &[&str]| {
+        let output = Command::new("gpg")
+            .arg("--homedir")
+            .arg(home.path())
+            .args(["--batch", "--no-tty"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output)
+    };
+    gpg(&[
+        "--passphrase",
+        "",
+        "--quick-gen-key",
+        "Fixture <fixture@example.invalid>",
+        "ed25519",
+        "sign",
+        "never",
+    ]);
+    let key_id = gpg(&["--with-colons", "--list-keys"])
+        .lines()
+        .find(|line| line.starts_with("pub:"))
+        .unwrap()
+        .split(':')
+        .nth(4)
+        .unwrap()
+        .to_owned();
+    let raw_key = gpg(&["--armor", "--export", &key_id]);
+    repo.git(&["config", "gpg.format", "openpgp"]);
+    repo.git(&["config", "user.signingkey", &key_id]);
+    let output = repo.signing_cli(
+        &["claim", "--workflow", WORKFLOW, "--check", "unit", "--sign"],
+        Some(home.path()),
+    );
+    let _ = Command::new("gpgconf")
+        .env("GNUPGHOME", home.path())
+        .args(["--kill", "all"])
+        .output();
+    assert!(output.status.success(), "{output:?}");
+    let body = stdout(&output);
+    assert!(
+        body.contains(&format!("- **Signature:** ` GPG key {key_id} `\n")),
+        "{body}"
+    );
+    let filler: Vec<_> = (0..100)
+        .map(|id| serde_json::json!({ "id": id, "key_id": "0000000000000000", "can_sign": true }))
+        .collect();
+    let key = |can_sign: bool| {
+        serde_json::json!([{
+            "id": 100, "key_id": key_id, "raw_key": raw_key, "can_sign": can_sign, "subkeys": []
+        }])
+    };
+    let route = |page: u8, value: &serde_json::Value| {
+        (
+            format!("/users/author/gpg_keys?per_page=100&page={page}"),
+            200,
+            value.to_string(),
+        )
+    };
+    let ssh = (
+        "/users/author/ssh_signing_keys?per_page=100&page=1".to_owned(),
+        200,
+        "[]".to_owned(),
+    );
+    let github = FakeGitHub::new(vec![
+        route(1, &serde_json::json!(filler)),
+        route(2, &key(true)),
+        ssh.clone(),
+    ]);
+    let required = [("INPUT_REQUIRE_SIGNATURE", Some("true"))];
+    let (skip, summary) = repo.signed_action(&body, "author", "MEMBER", &github, &required);
+    assert_eq!(skip, "skip=true\nsignature=verified\n", "{summary}");
+    assert!(
+        summary.contains(&format!(
+            "| Signature | ✅ ` Signed by @author with GPG key {key_id}. ` |"
+        )),
+        "{summary}"
+    );
+    let cannot_sign = FakeGitHub::new(vec![route(1, &key(false)), ssh]);
+    let (skip, summary) = repo.signed_action(&body, "author", "MEMBER", &cannot_sign, &required);
+    assert_eq!(skip, "skip=false\nsignature=unverified\n");
+    assert!(
+        summary.contains("does not match this claim or any GPG signing key of @author."),
+        "{summary}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn verification_needs_no_gpg_and_checks_subkeys_and_expiration() {
+    let repo = Repo::new();
+    let home = tempfile::tempdir().unwrap();
+    let gpg = |args: &[&str]| {
+        let output = Command::new("gpg")
+            .arg("--homedir")
+            .arg(home.path())
+            .args(["--batch", "--no-tty", "--passphrase", ""])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        stdout(&output)
+    };
+    gpg(&[
+        "--quick-gen-key",
+        "Fixture <fixture@example.invalid>",
+        "ed25519",
+        "cert",
+        "never",
+    ]);
+    let colons = |listing: String, kind: &str, field: usize| {
+        listing
+            .lines()
+            .find(|line| line.starts_with(kind))
+            .unwrap()
+            .split(':')
+            .nth(field)
+            .unwrap()
+            .to_owned()
+    };
+    let listing = gpg(&["--with-colons", "--list-keys"]);
+    let primary = colons(listing.clone(), "pub:", 4);
+    let fingerprint = colons(listing, "fpr:", 9);
+    gpg(&["--quick-add-key", &fingerprint, "ed25519", "sign", "never"]);
+    let subkey = colons(gpg(&["--with-colons", "--list-keys"]), "sub:", 4);
+    let raw_key = gpg(&["--armor", "--export", &primary]);
+    repo.git(&["config", "gpg.format", "openpgp"]);
+    repo.git(&["config", "user.signingkey", &format!("{subkey}!")]);
+    let output = repo.signing_cli(
+        &["claim", "--workflow", WORKFLOW, "--check", "unit", "--sign"],
+        Some(home.path()),
+    );
+    let _ = Command::new("gpgconf")
+        .env("GNUPGHOME", home.path())
+        .args(["--kill", "all"])
+        .output();
+    assert!(output.status.success(), "{output:?}");
+    let body = stdout(&output);
+    assert!(
+        body.contains(&format!("- **Signature:** ` GPG key {subkey} `\n")),
+        "{body}"
+    );
+    // Verify with only Git and curl available, as on a runner without `gpg`.
+    let bin = tempfile::tempdir().unwrap();
+    for program in ["git", "curl"] {
+        let found = Command::new("which").arg(program).output().unwrap();
+        let path = String::from_utf8(found.stdout).unwrap();
+        std::os::unix::fs::symlink(path.trim(), bin.path().join(program)).unwrap();
+    }
+    let path = [("PATH", Some(bin.path().to_str().unwrap()))];
+    let github = |expires_at: serde_json::Value, subkey_expires_at: serde_json::Value| {
+        FakeGitHub::keys(
+            "author",
+            serde_json::json!([{
+                "id": 1, "key_id": primary, "raw_key": raw_key, "can_sign": false,
+                "expires_at": expires_at,
+                "subkeys": [{ "id": 2, "key_id": subkey, "can_sign": true, "expires_at": subkey_expires_at }]
+            }]),
+            serde_json::json!([]),
+        )
+    };
+    let current = github(serde_json::Value::Null, "2999-01-01T00:00:00Z".into());
+    let (skip, summary) = repo.signed_action(&body, "author", "OWNER", &current, &path);
+    assert_eq!(skip, "skip=true\nsignature=verified\n", "{summary}");
+    assert!(
+        summary.contains(&format!(
+            "| Signature | ✅ ` Signed by @author with GPG key {subkey}. ` |"
+        )),
+        "{summary}"
+    );
+    for (key, sub) in [
+        ("2000-01-01T00:00:00Z", serde_json::Value::Null),
+        ("2999-01-01T00:00:00Z", "2000-01-01T00:00:00Z".into()),
+        ("not a time", serde_json::Value::Null),
+    ] {
+        let (_, summary) =
+            repo.signed_action(&body, "author", "OWNER", &github(key.into(), sub), &path);
+        assert!(
+            summary.contains("does not match this claim or any GPG signing key of @author."),
+            "{summary}"
+        );
+    }
 }

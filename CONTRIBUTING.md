@@ -41,7 +41,7 @@ Keep Test, Coverage, Lint, and Package workflows separate, with explicit `matrix
 
 ## Local CI Claims
 
-Repository CI reads `.github/ci-version` and explicitly uses that released verifier before setting up Rust or running checks. It does not build a source verifier. Keep this pin on an available release even while Cargo and Action defaults advance to the next development version; failed installation or verification requests normal CI. Coverage always runs.
+Repository CI reads `.github/ci-version` and explicitly uses that released verifier before setting up Rust or running checks. It does not build a source verifier. Keep this pin on an available release even while Cargo and Action defaults advance to the next development version; failed installation or verification requests normal CI. Coverage always runs. The Preview workflow builds the source verifier of each PR and reports how it sees each gate's claim, including signatures, without gating anything, so unreleased verifier changes can be seen on real PRs.
 
 Claim only complete commands actually passed, against exactly the committed source, on the matching OS/CPU. Use the built CLI after committing:
 

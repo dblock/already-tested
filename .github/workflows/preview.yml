@@ -1,0 +1,51 @@
+name: Preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    name: Preview Unreleased Verifier
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Out Source
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set Up Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.99.1
+      - name: Cache Rust Dependencies
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: preview
+      - name: Build Source Verifier
+        run: cargo build --locked
+      # This report never gates CI: gated jobs use the released verifier in
+      # .github/ci-version, so a PR's verifier cannot skip its own tests.
+      - name: Report Claims as the Source Verifier Sees Them
+        shell: bash
+        env:
+          INPUT_TOKEN: ${{ github.token }}
+        run: |
+          gates='lint.yml:lint lint.yml:dylint'
+          for os in ubuntu-latest macos-latest windows-latest; do
+            gates="$gates test.yml:test-$os"
+          done
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin \
+            aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            gates="$gates package.yml:package-$target"
+          done
+          for gate in $gates; do
+            workflow=${gate%%:*}
+            check=${gate#*:}
+            printf '\n#### %s in %s\n' "$check" "$workflow" >> "$GITHUB_STEP_SUMMARY"
+            GITHUB_OUTPUT="$RUNNER_TEMP/$check.output" \
+              GITHUB_WORKFLOW_REF="$GITHUB_REPOSITORY/.github/workflows/$workflow@$GITHUB_REF" \
+              INPUT_CHECK="$check" target/debug/already-tested action
+          done

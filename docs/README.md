@@ -16,6 +16,7 @@ Choose how much work to skip and adapt the complete examples:
 | [Skip All Remaining Jobs](skip-jobs.md) | A small prerequisite job that skips every covered job before allocating runners |
 | [Agent Instructions](agents.md) | Release-matched guidance, check mappings, and environment policies |
 | [CLI Installation and Reference](cli.md) | Platform installers, bundled instructions, claim commands, and options |
+| [Signed Claims](signed-claims.md) | Sign claims with your Git key, Verified labels, and requiring signatures |
 | [Configuration](configuration.md) | Check globs, shared gates, file filters, and complete matching examples |
 | [Troubleshooting](troubleshooting.md) | Why CI ran, checkout requirements, errors, and limitations |
 

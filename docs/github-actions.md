@@ -114,8 +114,11 @@ Verification reads committed source at `GITHUB_SHA` and the workflow at `GITHUB_
 | --- | --- |
 | `check` | Named check or glob; omitted or empty defaults to `*` |
 | `files` | Newline-separated Git pathspecs; omit to cover all tracked files; match repeated CLI `--files` arguments |
+| `require-signature` | `true` to skip only for Verified claims from PR authors with write access; defaults to `false`; see [Signed Claims](signed-claims.md) |
+| `token` | Token for reading the PR author's public signing keys; defaults to `github.token` and needs no permissions |
 | `version` | Binary release to download; defaults to the Action's version |
 | `skip` output | The string `true` for a verified claim, otherwise `false` |
+| `signature` output | `verified` or `unverified` for a signed matching claim, otherwise `none`; see [Signed Claims](signed-claims.md#labels) |
 
 Compare the output string explicitly: `if: steps.tested.outputs.skip != 'true'`. Installation and verification failures request normal CI. A failure writing `GITHUB_OUTPUT` fails the Action instead of silently reporting a result.
 
@@ -137,6 +140,8 @@ A matching claim produces a report like this:
 | Matched claim | `test-*` |
 
 Claims are trusted statements, not proof that tests ran.
+
+The workflow links to the workflow file at the executing workflow commit and the source commit links to its commit page, using `GITHUB_SERVER_URL` and `GITHUB_REPOSITORY`; without a plausible repository the values are shown without links. A signed matching claim adds a Signature row, ✅ with the signer for Verified or ❌ with the reason for Unverified; unsigned claims have no such row. When `require-signature` rejects a matching claim, the report says **Run CI normally** and why.
 
 The report distinguishes the gate from the matching claim's scope, so a named gate covered by a glob or blanket claim is clear. It describes the gate's decision, not a confirmed list of skipped jobs or steps; your workflow's conditions still control that work.
 

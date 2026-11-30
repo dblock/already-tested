@@ -14,6 +14,7 @@ use std::process::{Command, Stdio};
 
 mod check;
 mod ci;
+pub mod signature;
 
 pub use ci::Ci;
 
@@ -441,12 +442,32 @@ pub fn verify_claim_details(body: Option<&str>, options: &Options) -> Result<Ver
 /// Verify local committed inputs, validating the policy and repository even when
 /// the supplied text has no supported claim. Does not require a clean checkout.
 pub fn verify_committed_claim(body: &str, options: &Options) -> Result<Verification> {
+    let mut matched = None;
+    visit_matching_claims(body, options, |check, _| {
+        matched = Some(check.to_owned());
+        Ok(true)
+    })?;
+    Ok(
+        matched.map_or(Verification::NoMatch, |check| Verification::Matched {
+            check,
+        }),
+    )
+}
+
+/// Visit each canonical claim in `body` that covers the gate and committed
+/// content, exact gate first, until `visit` returns true. `visit` receives the
+/// matched scope and the exact canonical claim text, for example to find its
+/// [`signature`]. Validates the policy and repository even without claims.
+pub fn visit_matching_claims(
+    body: &str,
+    options: &Options,
+    mut visit: impl FnMut(&str, &str) -> Result<bool>,
+) -> Result<()> {
     let gate = validate_identity(options)?;
     let snapshot = snapshot(options)?;
-    if body.contains(&snapshot.claim(&options.workflow, &options.check)?) {
-        return Ok(Verification::Matched {
-            check: options.check.clone(),
-        });
+    let exact = snapshot.claim(&options.workflow, &options.check)?;
+    if body.contains(&exact) && visit(&options.check, &exact)? {
+        return Ok(());
     }
     let mut seen = std::collections::HashSet::from([options.check.clone()]);
     for (offset, _) in body.match_indices(PREFIX) {
@@ -472,11 +493,13 @@ pub fn verify_committed_claim(body: &str, options: &Options) -> Result<Verificat
         let Ok(scope) = check::Scope::new(check) else {
             continue;
         };
-        if scope.covers(&gate)? && body.contains(&snapshot.claim(&options.workflow, check)?) {
-            return Ok(Verification::Matched {
-                check: check.to_owned(),
-            });
+        if !scope.covers(&gate)? {
+            continue;
+        }
+        let claim = snapshot.claim(&options.workflow, check)?;
+        if body.contains(&claim) && visit(check, &claim)? {
+            return Ok(());
         }
     }
-    Ok(Verification::NoMatch)
+    Ok(())
 }

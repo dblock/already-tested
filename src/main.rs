@@ -1,6 +1,7 @@
+use already_tested::signature::{self, Status, Verifier};
 use already_tested::{
     Ci, Options, Verification, create_claim, head_commit, trim_js, valid_commit,
-    verify_claim_details, verify_committed_claim,
+    verify_committed_claim, visit_matching_claims,
 };
 use std::collections::HashMap;
 use std::env;
@@ -11,7 +12,7 @@ use std::path::Path;
 
 mod instructions;
 
-const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...]
+const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--sign | --no-sign]
        already-tested verify --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>] [--json]
        already-tested ci [--ci <system>] [--workflow <path>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>]
        already-tested agent-instructions show
@@ -29,6 +30,8 @@ Options:
   --command <text>       Command already validated; recorded, never executed
   --environment <text>   Environment actually validated; recorded, never inferred
   --raw                 Print only the canonical hidden claim, without display metadata
+  --sign                Sign the claim with Git's commit-signing key and format
+  --no-sign             Do not sign, overriding already-tested.sign and commit.gpgsign
   --body-file <path>     Read UTF-8 claim text from a file instead of stdin (verification only)
   --json                Print a machine-readable verdict or error (verify only)
   --path <path>         Repository-relative managed guide destination (instruction updates only)
@@ -38,6 +41,7 @@ Options:
 
 Verify exit codes: 0 = match, 1 = no match, 2 = invalid input or verification error.
 Automatic CI selection currently defaults to GitHub Actions.
+Claims are signed when already-tested.sign, or otherwise commit.gpgsign, is true in Git config.
 The ci command publishes the selected CI system's skip output.
 ";
 
@@ -49,7 +53,12 @@ fn code(value: &str) -> String {
     format!("{fence} {value} {fence}")
 }
 
-fn format_claim(claim: &str, values: &HashMap<String, String>, cwd: &Path) -> Result<String> {
+fn format_claim(
+    claim: &str,
+    signature: Option<&signature::Signature>,
+    values: &HashMap<String, String>,
+    cwd: &Path,
+) -> Result<String> {
     let value: serde_json::Value = serde_json::from_str(
         claim
             .strip_prefix(already_tested::PREFIX)
@@ -86,8 +95,17 @@ fn format_claim(claim: &str, values: &HashMap<String, String>, cwd: &Path) -> Re
         format!("- **Workflow:** {}", code(workflow)),
         format!("- **Check:** {}", code(check)),
         format!("- **Commit:** {}", code(&head_commit(cwd)?)),
-        format!("- **Content SHA-256:** {} {claim}", code(hash)),
     ]);
+    if let Some(signature) = signature {
+        lines.push(format!("- **Signature:** {}", code(&signature.signer())));
+    }
+    lines.push(format!(
+        "- **Content SHA-256:** {} {claim}{}",
+        code(hash),
+        signature
+            .map(signature::Signature::comment)
+            .unwrap_or_default()
+    ));
     Ok(format!(
         "<details>\n<summary>{summary}</summary>\n\n{}\n\n</details>",
         lines.join("\n")
@@ -97,13 +115,43 @@ fn format_claim(claim: &str, values: &HashMap<String, String>, cwd: &Path) -> Re
 struct ActionReport {
     options: Options,
     verification: Verification,
+    signature: Option<Status>,
+    /// Why a matching claim cannot skip CI when signatures are required.
+    rejected: Option<String>,
+}
+
+impl ActionReport {
+    fn skip(&self) -> bool {
+        matches!(self.verification, Verification::Matched { .. }) && self.rejected.is_none()
+    }
+}
+
+fn require_signature() -> Result<bool> {
+    match env::var("INPUT_REQUIRE_SIGNATURE")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "" | "false" => Ok(false),
+        "true" => Ok(true),
+        _ => Err("require-signature must be true or false.".into()),
+    }
 }
 
 fn action_verdict(
     values: &HashMap<String, String>,
     files: Vec<String>,
 ) -> Result<Option<ActionReport>> {
-    for name in ["raw", "summary", "command", "environment", "json"] {
+    for name in [
+        "raw",
+        "summary",
+        "command",
+        "environment",
+        "json",
+        "sign",
+        "no-sign",
+    ] {
         if values.contains_key(name) {
             return Err(format!("--{name} is not valid for ci.").into());
         }
@@ -166,11 +214,72 @@ fn action_verdict(
             .and_then(|b| b.as_str())
             .map(str::to_owned)
     };
-    let verification = verify_claim_details(body.as_deref(), &options)?;
-    Ok(Some(ActionReport {
+    signed_report(options, &body.unwrap_or_default(), &event).map(Some)
+}
+
+/// Match claims in `body`, labeling signed ones and applying `require-signature`.
+fn signed_report(options: Options, body: &str, event: &serde_json::Value) -> Result<ActionReport> {
+    let required = require_signature()?;
+    let mut report = ActionReport {
         options,
-        verification,
-    }))
+        verification: Verification::NoMatch,
+        signature: None,
+        rejected: None,
+    };
+    if !body.contains(already_tested::PREFIX) {
+        return Ok(report);
+    }
+    let author = event
+        .pointer("/pull_request/user/login")
+        .and_then(|login| login.as_str())
+        .unwrap_or_default();
+    let api = env::var("GITHUB_API_URL")
+        .ok()
+        .filter(|url| !url.is_empty())
+        .unwrap_or_else(|| "https://api.github.com".into());
+    let token = env::var("INPUT_TOKEN")
+        .ok()
+        .filter(|token| !token.is_empty())
+        .or_else(|| env::var("GITHUB_TOKEN").ok());
+    let mut verifier = Verifier::new(&api, token.as_deref(), author);
+    let mut first = None;
+    visit_matching_claims(body, &report.options, |check, claim| {
+        let signatures = signature::signatures(body, claim);
+        let status = (!signatures.is_empty()).then(|| verifier.verify(claim, &signatures));
+        let verified = status.as_ref().is_some_and(Status::is_verified);
+        if verified || first.is_none() {
+            first = Some((check.to_owned(), status));
+        }
+        // Without a requirement, the first match decides; otherwise keep
+        // looking for a verified claim among the remaining matches.
+        Ok(verified || !required)
+    })?;
+    let Some((check, status)) = first else {
+        return Ok(report);
+    };
+    if required {
+        let association = event
+            .pointer("/pull_request/author_association")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        report.rejected = match &status {
+            None => Some("The matching claim is not signed.".to_owned()),
+            Some(Status::Unverified { .. }) => {
+                Some("The matching claim's signature is unverified.".to_owned())
+            }
+            Some(Status::Verified { .. })
+                if !matches!(association, "OWNER" | "MEMBER" | "COLLABORATOR") =>
+            {
+                Some(format!(
+                    "@{author} does not have write access to this repository."
+                ))
+            }
+            Some(Status::Verified { .. }) => None,
+        };
+    }
+    report.verification = Verification::Matched { check };
+    report.signature = status;
+    Ok(report)
 }
 
 fn summary_code(value: &str) -> String {
@@ -192,29 +301,61 @@ fn summary_code(value: &str) -> String {
     code(&output)
 }
 
+/// A link into this repository on GitHub, or `None` when the runner does not
+/// name a plausible server and repository.
+fn github_link(path: &str) -> Option<String> {
+    let server = env::var("GITHUB_SERVER_URL").unwrap_or_else(|_| "https://github.com".into());
+    let repository = env::var("GITHUB_REPOSITORY").ok()?;
+    let valid = regex::Regex::new(r"^https://[A-Za-z0-9.-]+(:[0-9]+)?$")
+        .unwrap()
+        .is_match(&server)
+        && regex::Regex::new(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+            .unwrap()
+            .is_match(&repository)
+        && !path.contains(['(', ')', '<', '>', '`', '|']);
+    valid.then(|| format!("{server}/{repository}/{path}"))
+}
+
 fn action_summary(verdict: &Result<Option<ActionReport>>) -> String {
     let mut summary = String::from("\n### Already Tested\n\n");
     match verdict {
         Ok(Some(report)) => {
             match &report.verification {
-                Verification::Matched { .. } => summary.push_str(
+                Verification::Matched { .. } if report.skip() => summary.push_str(
                     "**Matching local claim; gated work may be skipped.**\n\n",
                 ),
+                Verification::Matched { .. } => writeln!(
+                    summary,
+                    "**Run CI normally.**\n\nSigned claims are required. {}\n",
+                    report.rejected.as_deref().unwrap_or_default()
+                )
+                .unwrap(),
                 Verification::NoMatch => summary.push_str(
                     "**Run CI normally.**\n\nNo matching claim was found for this gate and committed content.\n\n",
                 ),
             }
             summary.push_str("| Field | Value |\n| --- | --- |\n");
-            for (name, value) in [
-                ("Workflow", report.options.workflow.as_str()),
-                ("Gate", report.options.check.as_str()),
-                ("Source commit", report.options.r#ref.as_str()),
+            let options = &report.options;
+            let workflow_link = options.workflow_ref.as_ref().and_then(|commit| {
+                github_link(&format!(
+                    "blob/{commit}/{}",
+                    options.workflow.replace(' ', "%20")
+                ))
+            });
+            for (name, value, link) in [
+                ("Workflow", options.workflow.as_str(), workflow_link),
+                ("Gate", options.check.as_str(), None),
+                (
+                    "Source commit",
+                    options.r#ref.as_str(),
+                    github_link(&format!("commit/{}", options.r#ref)),
+                ),
             ] {
-                writeln!(
-                    summary,
-                    "| {name} | {} |",
-                    summary_code(value).replace('|', "\\|")
-                )
+                let value = summary_code(value).replace('|', "\\|");
+                match link {
+                    Some(link) => writeln!(summary, "| {name} | [{value}]({link}) |"),
+                    None => writeln!(summary, "| {name} | {value} |"),
+                }
                 .unwrap();
             }
             if let Verification::Matched { check } = &report.verification {
@@ -222,6 +363,15 @@ fn action_summary(verdict: &Result<Option<ActionReport>>) -> String {
                     summary,
                     "| Matched claim | {} |",
                     summary_code(check).replace('|', "\\|")
+                )
+                .unwrap();
+            }
+            if let Some(status) = &report.signature {
+                writeln!(
+                    summary,
+                    "| Signature | {} {} |",
+                    if status.is_verified() { "✅" } else { "❌" },
+                    summary_code(&status.detail()).replace('|', "\\|")
                 )
                 .unwrap();
             }
@@ -245,7 +395,7 @@ fn action_summary(verdict: &Result<Option<ActionReport>>) -> String {
 fn action(values: &HashMap<String, String>, files: Vec<String>) -> Result<()> {
     let verdict = action_verdict(values, files);
     let skip = match &verdict {
-        Ok(Some(report)) => matches!(report.verification, Verification::Matched { .. }),
+        Ok(Some(report)) => report.skip(),
         Ok(None) => false,
         Err(error) => {
             println!(
@@ -255,10 +405,19 @@ fn action(values: &HashMap<String, String>, files: Vec<String>) -> Result<()> {
             false
         }
     };
+    let status = match &verdict {
+        Ok(Some(report)) => report.signature.as_ref(),
+        _ => None,
+    };
+    let signature = match status {
+        None => "none",
+        Some(status) if status.is_verified() => "verified",
+        Some(_) => "unverified",
+    };
     let output = env::var_os("GITHUB_OUTPUT").ok_or("GITHUB_OUTPUT is missing.")?;
-    writeln!(
+    write!(
         OpenOptions::new().create(true).append(true).open(output)?,
-        "skip={skip}"
+        "skip={skip}\nsignature={signature}\n"
     )?;
     println!(
         "already-tested: {}",
@@ -268,6 +427,24 @@ fn action(values: &HashMap<String, String>, files: Vec<String>) -> Result<()> {
             "No verified claim; run CI normally."
         }
     );
+    if let Some(status) = status {
+        let level = if status.is_verified() {
+            "notice"
+        } else {
+            "warning"
+        };
+        annotation(level, &status.describe());
+    }
+    if let Ok(Some(ActionReport {
+        rejected: Some(reason),
+        ..
+    })) = &verdict
+    {
+        annotation(
+            "warning",
+            &format!("Signed claims are required; running CI normally. {reason}"),
+        );
+    }
     if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY")
         && let Err(error) = OpenOptions::new()
             .create(true)
@@ -281,6 +458,16 @@ fn action(values: &HashMap<String, String>, files: Vec<String>) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Print a GitHub Actions annotation, escaping its message so it stays one
+/// workflow command.
+fn annotation(level: &str, message: &str) {
+    let message = message
+        .replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A");
+    println!("::{level} title=Already Tested::{message}");
 }
 
 fn read_claim_text(input: impl Read) -> Result<String> {
@@ -311,7 +498,14 @@ fn ci(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
 }
 
 fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
-    for name in ["raw", "summary", "command", "environment"] {
+    for name in [
+        "raw",
+        "summary",
+        "command",
+        "environment",
+        "sign",
+        "no-sign",
+    ] {
         if values.contains_key(name) {
             return Err(format!("--{name} is only valid for claim.").into());
         }
@@ -429,7 +623,7 @@ fn run(args: &[String]) -> Result<u8> {
                 .split_once('=')
                 .map_or((option, None), |(n, v)| (n, Some(v)));
             match name {
-                "raw" | "help" | "version" | "json" => {
+                "raw" | "help" | "version" | "json" | "sign" | "no-sign" => {
                     if inline.is_some() {
                         return Err(format!("--{name} does not take a value.").into());
                     }
@@ -493,6 +687,12 @@ fn run(args: &[String]) -> Result<u8> {
                 }
             }
         }
+        let flag = match (values.contains_key("sign"), values.contains_key("no-sign")) {
+            (true, true) => return Err("--sign cannot be combined with --no-sign.".into()),
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            (false, false) => None,
+        };
         let cwd = env::current_dir()?;
         let mut options = Options::new(
             &cwd,
@@ -502,10 +702,16 @@ fn run(args: &[String]) -> Result<u8> {
         options.ci = selected_ci(&values)?;
         options.files = files;
         let claim = create_claim(&options)?;
-        let output = if values.contains_key("raw") {
-            claim
+        let signature = if signature::signing_requested(&cwd, flag)? {
+            Some(signature::sign(&cwd, &claim)?)
         } else {
-            format_claim(&claim, &values, &cwd)?
+            None
+        };
+        let output = if values.contains_key("raw") {
+            let comment = signature.as_ref().map(signature::Signature::comment);
+            format!("{claim}{}", comment.unwrap_or_default())
+        } else {
+            format_claim(&claim, signature.as_ref(), &values, &cwd)?
         };
         println!("{output}");
     }
