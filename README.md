@@ -6,7 +6,7 @@
 
 Your AI agent already ran the tests and lints locally. Why make GitHub Actions repeat the same work? `already-tested` lets agents add local test-run claims to pull-request descriptions so CI can skip matching checks against the same committed files and workflow. Add a workflow gate and agent instructions; missing or stale claims run normal CI.
 
-Of course, anyone who can edit the pull-request description can forge a claim. Don't ever disable CI on `main`.
+Of course, anyone who can edit the pull-request description can forge a claim. [Signing claims](docs/signed-claims.md) shows who made them, and you can require a signature from an author with write access. Don't ever disable CI on `main`.
 
 ## Installation
 
@@ -49,6 +49,20 @@ Add this to your project's `AGENTS.md` or `.github/copilot-instructions.md`:
 ```
 
 The agent installs the CLI, reads its release-matched guidance, and inspects your CI workflows. Keep any project-specific environment exceptions in your own instructions. See [agent setup](docs/agents.md) for details.
+
+### Sign Claims
+
+Starting with 0.4.0, claims are signed like Git commits: with `commit.gpgsign` (or `git config already-tested.sign true`), `already-tested claim` signs with your GPG or SSH signing key. The Action checks the signature against the PR author's GitHub keys and shows ✅ or ❌ in the job summary. To skip CI only for signed claims from authors with write access, set `require-signature`:
+
+```yaml
+      - uses: dblock/already-tested@v0.4.0
+        id: tested
+        with:
+          check: test-linux
+          require-signature: true
+```
+
+See [signed claims](docs/signed-claims.md) for key setup and labels.
 
 ## Documentation
 

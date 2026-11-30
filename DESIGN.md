@@ -2,11 +2,11 @@
 
 ## Trust and Interfaces
 
-Trusted PR-description claims avoid duplicate CI against matching committed source and workflows. They are not signing, authentication, execution evidence, or a security boundary. Anyone who can edit the description can forge them.
+Trusted PR-description claims avoid duplicate CI against matching committed source and workflows. They are not execution evidence or a security boundary. Anyone who can edit the description can write an unsigned claim. [Signed claims](#signed-claims) bind a claim to the PR author's GitHub signing keys, which only attributes the statement.
 
-The stable interfaces are `already-tested claim`, `already-tested verify`, the v1 claim/hash protocol, and Action inputs `check`/`files` with string output `skip=true` or `skip=false`. Project languages and toolchains are independent of this implementation. The JavaScript predecessor is [already-tested-js](https://github.com/dblock/already-tested-js).
+The stable interfaces are `already-tested claim`, `already-tested verify`, the v1 claim/hash protocol, the signature comment, and Action inputs `check`/`files`/`require-signature`/`token` with string outputs `skip` (`true` or `false`) and `signature` (`verified`, `unverified`, or `none`). Project languages and toolchains are independent of this implementation. The JavaScript predecessor is [already-tested-js](https://github.com/dblock/already-tested-js).
 
-Rust implements the shared library, CLI, and CI adapters. `already-tested ci` is the neutral CI entry point; `already-tested action` remains a fixed GitHub Actions compatibility entry point, including for wrappers selecting older binary releases. Git 2.29+ is the only external runtime command. No Node/npm, Rust runtime, network service, automatic test execution, or test-runner adapter is required by the executable.
+Rust implements the shared library, CLI, and CI adapters. `already-tested ci` is the neutral CI entry point; `already-tested action` remains a fixed GitHub Actions compatibility entry point, including for wrappers selecting older binary releases. Git 2.29+ is the only external runtime command for unsigned claims; signing also runs the configured `gpg` or `ssh-keygen` program, and the Action uses `curl` to read signing keys. No Node/npm, Rust runtime, separate service, automatic test execution, or test-runner adapter is required by the executable.
 
 `Options.ci` and CLI `--ci` share `auto` and `github-actions` selection. The Rust `Ci` type defaults to `Auto`, which currently resolves to GitHub Actions, the only supported system. Selection controls workflow validation and adapter routing, not canonical claim bytes or hash framing. It does not infer a system from remotes, workflow filenames, or repository contents.
 
@@ -70,8 +70,11 @@ The composite Action invokes a platform-selected native binary. No separate CLI 
 | --- | --- |
 | `check` input | Named check or glob; omitted or empty defaults to `*`; a claim must cover its entire scope |
 | `files` input | Optional newline-separated Git pathspecs; must match CLI `--files` |
+| `require-signature` input | `true` requires a Verified claim from an author with write access |
+| `token` input | Reads the PR author's public signing keys; defaults to `github.token` |
 | `version` input | Binary release; defaults to the Action's version |
 | `skip` output | String `true` for a matching claim; otherwise `false` |
+| `signature` output | `verified`, `unverified`, or `none`; Verified and Unverified also print a notice or warning annotation |
 
 Use `if: steps.tested.outputs.skip != 'true'` on each replaceable step, with `tested` as the Action step ID. Pin a reviewed Action commit for immutable workflow dependencies.
 
@@ -86,6 +89,16 @@ Only `pull_request` events can skip CI. Trigger on `opened`, `synchronize`, `reo
 Missing/stale/malformed claims, missing objects, unsupported inputs, installation/download failures, and other operational verification errors request normal CI. Failure to write `GITHUB_OUTPUT` fails the Action instead of pretending to deliver a decision. Matching claims skip conditioned steps or dependent jobs, never the enclosing workflow itself.
 
 `verify_claim_details` retains the canonical matching claim's scope; `verify_claim` preserves the Boolean interface. The Action appends an escaped, bounded report to `GITHUB_STEP_SUMMARY` after writing its decision to `GITHUB_OUTPUT`. Reports show the gate, matched scope, workflow, and source commit when verification completes, or a normal-CI fallback reason otherwise. They never treat display metadata as evidence or infer which downstream jobs actually skipped. Summary failures only warn; installer failures also produce a report without weakening the normal-CI fallback. See [job summaries](docs/github-actions.md#job-summaries).
+
+## Signed Claims
+
+A signature is a separate hidden comment, `<!-- already-tested:signature {"format","signature"} -->`, immediately after the claim it signs. It is a detached OpenPGP or SSH signature (namespace `already-tested`) over the exact canonical claim bytes, so v1 claim bytes, hashing, and older verifiers are unchanged and prose edits do not invalidate it. Verifiers consider at most eight distinct signatures per claim.
+
+The CLI signs with Git's commit-signing configuration (`gpg.format`, `user.signingkey`, and signing programs). `--sign`/`--no-sign` take precedence over `already-tested.sign`, then `commit.gpgsign`; otherwise claims are unsigned. Signing failures fail the command without output. `x509` is unsupported.
+
+The Action binds a signature to the `pull_request.user` account by fetching its GPG keys and SSH signing keys from the REST API (`GITHUB_API_URL`, up to ten pages of 100), not authentication keys. The token is passed to `curl` on standard input, never on the command line. Signing must use the author's own keys, agents, and devices, so it runs the configured program as Git does. Verification is in-process and needs neither program on the runner: [rPGP](https://github.com/rpgp/rpgp) (`pgp`) parses GitHub's `raw_key` and accepts the primary key or a subkey with a valid binding when GitHub marks it signing-capable, and RustCrypto's `ssh-key` checks SSH signatures. Both are permissively licensed pure Rust, unlike Sequoia's LGPL and default C backend. Keys GitHub reports as revoked or expired are ignored. Keys are fetched once per run and only when a matching claim is signed. The repository is not part of the signed bytes: claims already depend on source and workflow hashes, and the signer's identity is what the signature adds.
+
+Signed matching claims add a Verified or Unverified row to the job summary; lookup failures are Unverified, never errors. Without `require-signature`, labels never change the decision. With it, verification continues past unverified matches to any Verified one, and skipping additionally requires `author_association` OWNER, MEMBER, or COLLABORATOR. Invalid `require-signature` values request normal CI.
 
 Hashes do not prove execution, environment equivalence, external state, dependencies outside selected files, or compatibility with a newer base. Preserve independent integration/platform checks and branch protection.
 

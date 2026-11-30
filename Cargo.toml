@@ -1,6 +1,6 @@
 [package]
 name = "already-tested"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Skip duplicate CI with trusted, content-matched local-test claims."
@@ -29,12 +29,16 @@ libraries = [
 ]
 
 [dependencies]
+base64 = "0.23.1"
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 globset = "0.4.21"
+pgp = { version = "0.21.1", default-features = false }
 regex = "1.13.1"
 regex-automata = { version = "0.4.18", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
+ssh-key = { version = "0.6.7", default-features = false, features = ["std", "ed25519", "ecdsa", "p256", "p384", "p521", "rsa"] }
 tempfile = "3.27.0"
 
 [lints.rust]

@@ -4,6 +4,10 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Added
+
+- [#32](https://github.com/dblock/already-tested/pull/32): Sign claims with Git's GPG or SSH signing key, label signed claims Verified or Unverified against the PR author's GitHub keys, add `require-signature` to skip only for Verified claims from authors with write access, add a `signature` output and annotations, show the signing key in claim disclosures, and link the workflow and source commit in job summaries - [@dblock](https://github.com/dblock).
+
 ## [0.3.0] - 2026-11-13
 
 ### Added

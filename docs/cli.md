@@ -119,7 +119,8 @@ already-tested claim --workflow <path> [--check <name-or-glob>] [options]
 | `--summary <text>` | Expandable label; default `<check> - passed`, or `All workflow checks - passed` for `*` |
 | `--command <text>` | Command already validated; recorded, never executed |
 | `--environment <text>` | Environment actually validated; recorded, not compared or inferred |
-| `--raw` | Canonical comment only; incompatible with summary, command, and environment metadata |
+| `--raw` | Canonical comment only, followed by its signature when signed; incompatible with summary, command, and environment metadata |
+| `--sign`, `--no-sign` | Sign or do not sign, overriding `already-tested.sign` and `commit.gpgsign`; see [Signed Claims](signed-claims.md) |
 | `--help` | Usage; no repository needed |
 | `--version` | Package version; must be used alone; no repository needed |
 
@@ -167,7 +168,7 @@ already-tested verify \
 
 Only generate the first claim after actually running every covered test environment. Keep `claim.md` temporary and do not commit it. The verifier accepts both the complete disclosure and a raw canonical comment, including claims embedded in other description text.
 
-`--workflow`, `--check`, and repeated `--files` have the same meanings as the gate. Omitted `--check` defaults to `*`; quote globs. File paths passed to `--body-file` are relative to the current directory, while workflow and selection paths remain repository-relative. Claim-only display options and `--raw` are not accepted by `verify`.
+`--workflow`, `--check`, and repeated `--files` have the same meanings as the gate. Omitted `--check` defaults to `*`; quote globs. File paths passed to `--body-file` are relative to the current directory, while workflow and selection paths remain repository-relative. Claim-only display options, `--raw`, `--sign`, and `--no-sign` are not accepted by `verify`.
 
 The verifier checks committed HEAD source and workflow, even when the working tree or index has changes. It never changes tracked files or the caller's index, runs tests, fetches Git objects, reads a PR from GitHub, or edits its description. A local match does not cover uncommitted changes or guarantee a match against GitHub's [queued merge content or executing workflow revision](github-actions.md#events-and-checkout).
 

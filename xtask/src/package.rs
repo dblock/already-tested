@@ -236,6 +236,8 @@ fn installed_consumer(
         &["config", "user.email", "package@example.invalid"],
         root,
     )?;
+    // Keep developer signing settings out of the fixture's commit and unsigned claims.
+    run("git", &["config", "commit.gpgsign", "false"], root)?;
     run("git", &["add", "."], root)?;
     run("git", &["commit", "-qm", "Tested fixture"], root)?;
     let version = invoke(binary, &["--version"], root)?;
@@ -351,17 +353,45 @@ fn installed_consumer(
             .env("GITHUB_STEP_SUMMARY", &summary)
             .env("GITHUB_OUTPUT", &output);
         for (check, body, expected) in [
-            (Some("unit"), claim.as_str(), "skip=true\n"),
-            (Some("unit"), "Claim removed.", "skip=false\n"),
-            (None, blanket_claim.as_str(), "skip=true\n"),
-            (Some(""), blanket_claim.as_str(), "skip=true\n"),
-            (Some("*"), blanket_claim.as_str(), "skip=true\n"),
-            (None, claim.as_str(), "skip=false\n"),
-            (Some("unit"), blanket_claim.as_str(), "skip=true\n"),
-            (Some("test-linux"), scoped_claim.as_str(), "skip=true\n"),
-            (Some("test-l*"), scoped_claim.as_str(), "skip=true\n"),
-            (Some("lint-*"), scoped_claim.as_str(), "skip=false\n"),
-            (None, scoped_claim.as_str(), "skip=false\n"),
+            (Some("unit"), claim.as_str(), "skip=true\nsignature=none\n"),
+            (
+                Some("unit"),
+                "Claim removed.",
+                "skip=false\nsignature=none\n",
+            ),
+            (None, blanket_claim.as_str(), "skip=true\nsignature=none\n"),
+            (
+                Some(""),
+                blanket_claim.as_str(),
+                "skip=true\nsignature=none\n",
+            ),
+            (
+                Some("*"),
+                blanket_claim.as_str(),
+                "skip=true\nsignature=none\n",
+            ),
+            (None, claim.as_str(), "skip=false\nsignature=none\n"),
+            (
+                Some("unit"),
+                blanket_claim.as_str(),
+                "skip=true\nsignature=none\n",
+            ),
+            (
+                Some("test-linux"),
+                scoped_claim.as_str(),
+                "skip=true\nsignature=none\n",
+            ),
+            (
+                Some("test-l*"),
+                scoped_claim.as_str(),
+                "skip=true\nsignature=none\n",
+            ),
+            (
+                Some("lint-*"),
+                scoped_claim.as_str(),
+                "skip=false\nsignature=none\n",
+            ),
+            (None, scoped_claim.as_str(), "skip=false\nsignature=none\n"),
         ] {
             if let Some(check) = check {
                 action.env("INPUT_CHECK", check);
@@ -377,15 +407,16 @@ fn installed_consumer(
             fs::write(&output, "")?;
             fs::write(&summary, "Earlier step.\n")?;
             let result = action.output()?;
-            if !result.status.success() || fs::read_to_string(&output)? != expected {
+            let written = fs::read_to_string(&output)?;
+            if !result.status.success() || written != expected {
                 return Err(format!(
-                    "Installed Action adapter/wrapper failed: {}",
+                    "Installed Action adapter/wrapper failed: expected {expected:?}, wrote {written:?}. {}",
                     String::from_utf8_lossy(&result.stderr)
                 )
                 .into());
             }
             let report = fs::read_to_string(&summary)?;
-            let expected = if expected == "skip=true\n" {
+            let expected = if expected == "skip=true\nsignature=none\n" {
                 "Matching local claim; gated work may be skipped."
             } else {
                 "Run CI normally."
@@ -405,7 +436,8 @@ fn installed_consumer(
             );
             fs::write(&output, "")?;
             fs::write(&summary, "")?;
-            if !action.output()?.status.success() || fs::read_to_string(&output)? != "skip=false\n"
+            if !action.output()?.status.success()
+                || fs::read_to_string(&output)? != "skip=false\nsignature=none\n"
             {
                 return Err("Missing release must fall back to normal CI".into());
             }
@@ -416,7 +448,7 @@ fn installed_consumer(
             fs::write(&output, "")?;
             let failed_summary = action.output()?;
             if !failed_summary.status.success()
-                || fs::read_to_string(&output)? != "skip=false\n"
+                || fs::read_to_string(&output)? != "skip=false\nsignature=none\n"
                 || !String::from_utf8_lossy(&failed_summary.stderr)
                     .contains("Could not write job summary")
             {
