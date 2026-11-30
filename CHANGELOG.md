@@ -4,6 +4,10 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Added
+
+- [#37](https://github.com/dblock/already-tested/pull/37): Add a screenshot of the job summary that runs CI normally on push events to the GitHub Actions docs - [@dblock](https://github.com/dblock).
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

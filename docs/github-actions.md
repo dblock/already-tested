@@ -153,4 +153,6 @@ The report distinguishes the gate from the matching claim's scope, so a named ga
 
 If no claim matches, the report says **Run CI normally**. Other reports explain that only pull-request events can skip CI, that verification failed, or that the verifier could not be installed. A missing match does not establish whether source, workflow, scope, or file selection changed, so the report does not guess.
 
+<img src="../assets/screenshots/push-event.png" alt="Already Tested job summary on a push to master reading Run CI normally. Only pull-request events can skip CI." width="570">
+
 Reports do not copy PR-description prose, declared commands, or declared environments. Dynamic values are escaped, and long values are shortened. Each gate appends its own report without replacing earlier summary content. If summary writing fails, the Action logs a warning without changing `skip` or failing the check. Outside GitHub Actions, an absent `GITHUB_STEP_SUMMARY` simply disables reports.
