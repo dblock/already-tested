@@ -141,4 +141,6 @@ Use the pinned stable Rust toolchain, committed Cargo.lock, `cargo test --locked
 
 Preserve the original editable MIT-licensed [green SVG](assets/logo.svg) from already-tested-js: `#28a745`, transparent background, accessible title/description, system fonts, and outer margin. Keep it first in README at width 160. It is not a certification mark. No artwork changes or third-party fonts were introduced by the port.
 
+The explainer video in the README is a GitHub attachment rendered from the editable source in [assets/video](assets/video): narration in `script.json`, one HTML scene per chapter, and screenshots from real runs. Its voice is ElevenLabs' Brian and its music bed is synthesized by `music/synth.py`. Rebuild it with `assets/video/build.sh`, which documents its requirements, then upload the new `video.mp4` and update the README link.
+
 Keep this document focused on current behavior and constraints, not implementation diaries.

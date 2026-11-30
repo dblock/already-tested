@@ -5,6 +5,7 @@ Clippy
 DFA
 Dylint
 Dylint's
+ElevenLabs
 GPG
 Git's
 HTTPS
@@ -41,6 +42,7 @@ deduplicate
 determinization
 dylint
 excalc
+explainer
 globset
 io
 js

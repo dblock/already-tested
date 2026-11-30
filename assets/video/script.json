@@ -1,0 +1,35 @@
+{
+  "title": "already-tested",
+  "description": "Thirty seconds on already-tested: coding agents attach content-matched claims of local test runs to pull requests, and CI verifies them and skips the work.",
+  "meta": "dblock/already-tested · screenshots from PR #32 runs · tests run on f0ab5dc",
+  "voice": { "provider": "elevenlabs", "name": "Brian" },
+  "lexicon": { "already-tested": "already tested", "CI": "C I", "CI time and money": "see eye time and money", "GPG": "G P G" },
+  "lead": 0.12,
+  "sceneLead": 0.2,
+  "pad": 0.1,
+  "scenePad": 0.25,
+  "scenes": [
+    { "id": "problem", "title": "The problem", "steps": [
+      "Your coding agents are working overtime.",
+      "They open dozens of pull requests, all stuck in CI,",
+      "re-running tests your agents already ran."
+    ] },
+    { "id": "solution", "title": "The solution", "steps": [
+      "There's now a reliable solution to stop wasting CI time and money."
+    ] },
+    { "id": "claim", "title": "A claim", "steps": [
+      "With already-tested, your agent adds a claim to the pull request:",
+      "what passed, on exactly which files."
+    ] },
+    { "id": "gate", "title": "CI skips", "steps": [
+      "CI checks the claim,",
+      "optionally verifies the author's GPG signature,",
+      "and skips the job."
+    ] },
+    { "id": "close", "title": "already-tested", "steps": [
+      "Set up in minutes.",
+      "Save hours of CI time.",
+      "Skip those tests, already tested."
+    ] }
+  ]
+}
