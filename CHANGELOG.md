@@ -8,6 +8,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 - [#32](https://github.com/dblock/already-tested/pull/32): Sign claims with Git's GPG or SSH signing key, label signed claims Verified or Unverified against the PR author's GitHub keys, add `require-signature` to skip only for Verified claims from authors with write access, add a `signature` output and annotations, show the signing key in claim disclosures, and link the workflow and source commit in job summaries - [@dblock](https://github.com/dblock).
 - [#33](https://github.com/dblock/already-tested/pull/33): Add screenshots of skipped steps, PR-description claims, job summaries, and signature annotations to the README and docs - [@dblock](https://github.com/dblock).
+- [#35](https://github.com/dblock/already-tested/pull/35): Add a 30-second narrated explainer video to the README, with its editable source in `assets/video` - [@dblock](https://github.com/dblock).
 
 ## [0.3.0] - 2026-11-13
 

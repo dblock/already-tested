@@ -8,6 +8,8 @@ Your AI agent already ran the tests and lints locally. Why make GitHub Actions r
 
 Of course, anyone who can edit the pull-request description can forge a claim. [Signing claims](docs/signed-claims.md) shows who made them, and you can require a signature from an author with write access. Don't ever disable CI on `main`.
 
+https://github.com/user-attachments/assets/f2121978-5625-478b-a893-c59a2a44c076
+
 ## Installation
 
 In `.github/workflows/test.yml`, add the gate immediately after checkout. Replace `./script/ci` with your existing check, and add the `if` condition to every setup, dependency-install, and test step you want to skip:
