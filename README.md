@@ -56,6 +56,12 @@ Add this to your project's `AGENTS.md` or `.github/copilot-instructions.md`:
 
 The agent installs the CLI, reads its release-matched guidance, and inspects your CI workflows. Keep any project-specific environment exceptions in your own instructions. See [agent setup](docs/agents.md) for details.
 
+You can also install the [agent skill](docs/agents.md#agent-skill), for example in Claude Code:
+
+```
+/plugin install already-tested --marketplace dblock/agent-marketplace
+```
+
 After running the checks, the agent adds one expandable claim per check to the PR description, here with the first one expanded:
 
 <img src="assets/screenshots/claims-list.png" alt="Claims in a pull-request description: test-macos-latest - passed, expanded to show Ran, Environment, Workflow, Check, Commit, Signature, and Content SHA-256, followed by collapsed lint - passed and dylint - passed." width="600">

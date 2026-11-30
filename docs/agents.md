@@ -49,6 +49,29 @@ Copy the [two-line agent setup](../README.md#usage) into your project's `AGENTS.
 
 The same setup works for [individual steps](github-actions.md) and [blanket gates](skip-jobs.md); separate claim-generation checklists are unnecessary.
 
+## Agent Skill
+
+The `already-tested` skill lets agents find already-tested without project setup. Install it as a plugin from the `dblock` marketplace. In Claude Code, run this inside a session:
+
+```
+/plugin install already-tested --marketplace dblock/agent-marketplace
+```
+
+From a shell, the same works in two steps with Claude Code, or with GitHub Copilot CLI using `copilot` in place of `claude`:
+
+```sh
+claude plugin marketplace add dblock/agent-marketplace
+claude plugin install already-tested@dblock
+```
+
+Or add it to any agent that reads skills:
+
+```sh
+npx skills add dblock/already-tested
+```
+
+The skill installs the CLI when it is missing, then follows the project's managed guide or `already-tested agent-instructions show`. It does not copy the guide, so its instructions always match the installed release. When asked to adopt already-tested, it runs `already-tested agent-instructions update` and leaves committing to you.
+
 ## Environment Matching
 
 Match the CI environment exactly by default, including OS version, CPU architecture, compiler/runtime, and any SDK or system dependencies the check uses. If a difference is not explicitly allowed, or the agent cannot establish the required versions, omit the claim and let CI run. A label such as `macos-latest` is not a fixed OS version; inspect the workflow and runner environment rather than assuming it matches a local Mac.
