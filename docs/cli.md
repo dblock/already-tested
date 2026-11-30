@@ -102,6 +102,8 @@ already-tested claim \
 
 Adapt the paths to include every intended input and the command/environment to your actual run. The tracked working tree must be clean. The claim hashes committed HEAD source and workflow; untracked and ignored files are excluded.
 
+<img src="../assets/screenshots/claim.png" alt="An expanded claim in a pull-request description, listing Ran, Environment, Workflow, Check, Commit, Signature, and Content SHA-256." width="600">
+
 Copy the entire expandable output into the PR description, not into a comment or a source file. Display metadata is explanatory only: it is not hashed and cannot substitute for actually running the checks. Environment versions are not compared; record actual versions even when a [project-approved difference](agents.md#environment-matching) allows them to differ from CI. The hidden canonical comment must remain unmodified. See the [claim protocol](../DESIGN.md#cli-and-claim-format) for its exact representation.
 
 ## Options

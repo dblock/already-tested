@@ -26,6 +26,10 @@ Otherwise the claim is unsigned. Unsigned claims are unchanged, and they still m
 
 The signature is a second hidden comment immediately after the claim, `<!-- already-tested:signature {"format":"ssh","signature":"..."} -->`. It covers the exact bytes of the canonical claim; SSH signatures use the `already-tested` namespace. The disclosure also lists the key the signature names, such as **Signature:** `GPG key 75BF031B7C94E183`, read from the signature itself. This line is a convenience for reviewers, and only the Action's verification shows whose key it is. `--raw` prints the claim followed by its signature. Paste both together; changing the claim requires signing it again, while editing the surrounding prose does not.
 
+A signed claim in a pull-request description, expanded, with its Signature line:
+
+<img src="../assets/screenshots/claim.png" alt="Expanded macOS test claim listing Ran, Environment, Workflow, Check, Commit, Signature GPG key 75BF031B7C94E183, and Content SHA-256." width="600">
+
 ## Register Your Key
 
 The Action trusts the keys on the PR author's GitHub account, the same keys GitHub uses to show Verified commits. Add a [GPG key](https://docs.github.com/en/authentication/managing-commit-signature-verification/adding-a-gpg-key-to-your-github-account) or an [SSH signing key](https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key) to your account. SSH keys added only for authentication do not count. OpenPGP subkeys count when GitHub marks them as able to sign.
@@ -39,9 +43,15 @@ Every Action job summary for a signed matching claim includes a Signature row:
 | Verified | ✅ `Signed by @author with GPG key 75BF031B7C94E183.` | The signature matches the claim and a signing key on the PR author's GitHub account |
 | Unverified | ❌ followed by the reason | The signature is malformed or tampered with, was made with another account's key, or the author's keys could not be read |
 
+<img src="../assets/screenshots/job-summary.png" alt="Already Tested job summary for a signed lint claim: linked workflow and source commit, matched claim, and a Signature row with a green check reading Signed by @dblock with GPG key 75BF031B7C94E183." width="628">
+
 Unsigned claims get no label.
 
-The Action also annotates the job with the label: a notice for Verified and a warning for Unverified, both shown on the run page and in the checks of the PR. When `require-signature` rejects a claim, a warning says why. The `signature` output is `verified`, `unverified`, or `none` for an unsigned claim or no matching claim, so later steps can act on it:
+The Action also annotates the job with the label: a notice for Verified and a warning for Unverified, both shown on the run page and in the checks of the PR. When `require-signature` rejects a claim, a warning says why.
+
+<img src="../assets/screenshots/annotations.png" alt="Workflow run Annotations listing three Already Tested notices, each reading Verified: Signed by @dblock with GPG key 75BF031B7C94E183." width="700">
+
+The `signature` output is `verified`, `unverified`, or `none` for an unsigned claim or no matching claim, so later steps can act on it:
 
 ```yaml
       - name: Require a Verified Claim

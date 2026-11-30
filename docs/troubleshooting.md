@@ -10,6 +10,10 @@ For a local preview, save the claim or PR description and run [verify](cli.md#ve
 
 ## CI Ran Despite a Claim
 
+The gate job's summary says why it ran CI. Without a matching claim, it reads:
+
+<img src="../assets/screenshots/run-normally.png" alt="Already Tested job summary reading Run CI normally. No matching claim was found for this gate and committed content." width="570">
+
 Check these in order:
 
 1. The event is `pull_request`, not `push`. Pushes intentionally run CI, including default-branch pushes.
