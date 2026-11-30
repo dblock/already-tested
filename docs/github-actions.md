@@ -41,6 +41,8 @@ jobs:
         run: ./script/ci
 ```
 
+<img src="../assets/screenshots/skipped-steps.png" alt="Test on macos-latest job that succeeded in 8 seconds: Check Local CI Claim ran, then Set Up Rust, Cache Rust Dependencies, and Run Tests were skipped." width="720">
+
 Replace or remove the setup/dependency commands as appropriate. Apply the condition to every replaceable step; an unconditioned step still runs even when a claim matches. Preserve steps with independent responsibilities, such as uploading artifacts from an actual test run, and ensure they do not assume skipped steps produced files.
 
 The Action automatically selects, downloads, and verifies its native binary. The workflow runner does not need a compiler or a separate CLI installation. Pin a reviewed Action commit when you need immutable workflow dependencies.
@@ -143,7 +145,11 @@ Claims are trusted statements, not proof that tests ran.
 
 The workflow links to the workflow file at the executing workflow commit and the source commit links to its commit page, using `GITHUB_SERVER_URL` and `GITHUB_REPOSITORY`; without a plausible repository the values are shown without links. A signed matching claim adds a Signature row, ✅ with the signer for Verified or ❌ with the reason for Unverified; unsigned claims have no such row. When `require-signature` rejects a matching claim, the report says **Run CI normally** and why.
 
+<img src="../assets/screenshots/job-summary.png" alt="Already Tested job summary for a signed lint claim: linked workflow and source commit, matched claim, and a Signature row with a green check reading Signed by @dblock with GPG key 75BF031B7C94E183." width="628">
+
 The report distinguishes the gate from the matching claim's scope, so a named gate covered by a glob or blanket claim is clear. It describes the gate's decision, not a confirmed list of skipped jobs or steps; your workflow's conditions still control that work.
+
+<img src="../assets/screenshots/run-normally.png" alt="Already Tested job summary reading Run CI normally. No matching claim was found for this gate and committed content." width="570">
 
 If no claim matches, the report says **Run CI normally**. Other reports explain that only pull-request events can skip CI, that verification failed, or that the verifier could not be installed. A missing match does not establish whether source, workflow, scope, or file selection changed, so the report does not guess.
 

@@ -37,6 +37,10 @@ jobs:
         run: ./script/ci
 ```
 
+With a matching claim, the job finishes in seconds and skips the gated steps:
+
+<img src="assets/screenshots/skipped-steps.png" alt="Test on macos-latest job that succeeded in 8 seconds: Check Local CI Claim ran, then Set Up Rust, Cache Rust Dependencies, and Run Tests were skipped." width="720">
+
 ## Usage
 
 Add this to your project's `AGENTS.md` or `.github/copilot-instructions.md`:
@@ -50,9 +54,17 @@ Add this to your project's `AGENTS.md` or `.github/copilot-instructions.md`:
 
 The agent installs the CLI, reads its release-matched guidance, and inspects your CI workflows. Keep any project-specific environment exceptions in your own instructions. See [agent setup](docs/agents.md) for details.
 
+After running the checks, the agent adds one expandable claim per check to the PR description, here with the first one expanded:
+
+<img src="assets/screenshots/claims-list.png" alt="Claims in a pull-request description: test-macos-latest - passed, expanded to show Ran, Environment, Workflow, Check, Commit, Signature, and Content SHA-256, followed by collapsed lint - passed and dylint - passed." width="600">
+
 ### Sign Claims
 
-Starting with 0.4.0, claims are signed like Git commits: with `commit.gpgsign` (or `git config already-tested.sign true`), `already-tested claim` signs with your GPG or SSH signing key. The Action checks the signature against the PR author's GitHub keys and shows ✅ or ❌ in the job summary. To skip CI only for signed claims from authors with write access, set `require-signature`:
+Starting with 0.4.0, claims are signed like Git commits: with `commit.gpgsign` (or `git config already-tested.sign true`), `already-tested claim` signs with your GPG or SSH signing key. The Action checks the signature against the PR author's GitHub keys and shows ✅ or ❌ in the job summary.
+
+<img src="assets/screenshots/job-summary.png" alt="Already Tested job summary for a signed lint claim: linked workflow and source commit, matched claim, and a Signature row with a green check reading Signed by @dblock with GPG key 75BF031B7C94E183." width="628">
+
+To skip CI only for signed claims from authors with write access, set `require-signature`:
 
 ```yaml
       - uses: dblock/already-tested@v0.4.0
