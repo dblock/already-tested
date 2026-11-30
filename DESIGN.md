@@ -143,4 +143,6 @@ Preserve the original editable MIT-licensed [green SVG](assets/logo.svg) from al
 
 The explainer video in the README is a GitHub attachment rendered from the editable source in [assets/video](assets/video): narration in `script.json`, one HTML scene per chapter, and screenshots from real runs. Its voice is ElevenLabs' Brian and its music bed is synthesized by `music/synth.py`. Rebuild it with `assets/video/build.sh`, which documents its requirements, then upload the new `video.mp4` and update the README link.
 
+The [agent skill](skills/already-tested/SKILL.md) and its [plugin manifest](.claude-plugin/plugin.json) exist so agents and plugin marketplaces can discover already-tested. The skill only installs the CLI and defers to the release-matched guide; it never repeats claim instructions that could drift from the installed version. The manifest has no version, so the marketplace's pinned release tag identifies the plugin and releases need no extra synchronization.
+
 Keep this document focused on current behavior and constraints, not implementation diaries.

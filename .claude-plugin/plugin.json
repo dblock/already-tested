@@ -1,0 +1,9 @@
+{
+  "name": "already-tested",
+  "description": "Lets coding agents add claims of tests they ran locally to pull requests, so CI skips checks that already passed on the same files.",
+  "author": { "name": "Daniel (dB.) Doubrovkine", "url": "https://github.com/dblock" },
+  "homepage": "https://github.com/dblock/already-tested",
+  "repository": "https://github.com/dblock/already-tested",
+  "license": "MIT",
+  "keywords": ["ci", "github-actions", "tests", "pull-requests", "claims"]
+}
