@@ -16,10 +16,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The release fixture test rebuilds a copy of the project from scratch
+        # and covers the same OS-independent xtask code everywhere, so only
+        # Ubuntu runs it. Windows doesn't compile it.
         entry:
-          - { os: ubuntu-latest }
-          - { os: macos-latest }
-          - { os: windows-latest }
+          - { os: ubuntu-latest, skip: '' }
+          - { os: macos-latest, skip: release_fixture_updates_metadata_and_native_uploads_recover_without_overwriting }
+          - { os: windows-latest, skip: '' }
     steps:
       - name: Check Out Source
         uses: actions/checkout@v7.0.1
@@ -35,9 +38,14 @@ jobs:
         with:
           shared-key: coverage-${{ matrix.entry.os }}
       - name: Install Coverage Tool
-        run: cargo install --locked cargo-llvm-cov --version 0.9.1
+        uses: taiki-e/install-action@v2.90.12
+        with:
+          tool: cargo-llvm-cov@0.9.2
       - name: Collect Coverage
-        run: cargo llvm-cov --locked --workspace --all-targets --all-features --lcov --output-path lcov.info
+        shell: bash
+        env:
+          SKIP: ${{ matrix.entry.skip }}
+        run: cargo llvm-cov --locked --workspace --all-targets --all-features --lcov --output-path lcov.info -- ${SKIP:+--skip "$SKIP"}
       - name: Upload Coverage
         uses: coverallsapp/github-action@v2.3.8
         with:
