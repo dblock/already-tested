@@ -13,7 +13,7 @@ use std::path::Path;
 
 mod instructions;
 
-const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--payload <path>] [--sign | --no-sign]
+const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--payload <path> [--payload-ref <prefix>]] [--sign | --no-sign]
        already-tested verify --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>] [--json]
        already-tested ci [--ci <system>] [--workflow <path>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>]
        already-tested agent-instructions show
@@ -31,6 +31,7 @@ Options:
   --command <text>       Command already validated; recorded, never executed
   --environment <text>   Environment actually validated; recorded, never inferred
   --payload <path>      Push a file of at most 1 MiB as a Git blob to the push remote and record its digest
+  --payload-ref <prefix> Push the payload under <prefix>/<sha256> instead of refs/already-tested
   --raw                 Print only the canonical hidden claim, without display metadata
   --sign                Sign the claim with Git's commit-signing key and format
   --no-sign             Do not sign, overriding already-tested.sign and commit.gpgsign
@@ -125,8 +126,8 @@ struct ActionReport {
     rejected: Option<String>,
     /// The PR head repository, which holds payloads.
     head: Option<String>,
-    /// The fetched payload's path, or why it could not be fetched.
-    payload: Option<std::result::Result<std::path::PathBuf, String>>,
+    /// The fetched payload's path and ref, or why it could not be fetched.
+    payload: Option<std::result::Result<(std::path::PathBuf, String), String>>,
 }
 
 impl ActionReport {
@@ -175,6 +176,7 @@ fn action_verdict(
         "sign",
         "no-sign",
         "payload",
+        "payload-ref",
     ] {
         if values.contains_key(name) {
             return Err(format!("--{name} is not valid for ci.").into());
@@ -317,15 +319,24 @@ fn signed_report(options: Options, body: &str, event: &serde_json::Value) -> Res
     Ok(report)
 }
 
-/// Fetch the payload from the PR head repository into `RUNNER_TEMP`.
+/// Fetch the payload from the PR head repository into `RUNNER_TEMP`,
+/// returning its path and the ref it came from.
 fn write_payload(
     api: &str,
     token: Option<&str>,
     head: Option<&str>,
     digest: &str,
-) -> Result<std::path::PathBuf> {
+) -> Result<(std::path::PathBuf, String)> {
+    let prefix = env::var("INPUT_PAYLOAD_REF")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map_or_else(
+            || Ok(payload::DEFAULT_REF.to_owned()),
+            |value| payload::prefix(&value),
+        )?;
+    let reference = payload::ref_name(&prefix, digest)?;
     let head = head.ok_or("The PR head repository is missing.")?;
-    let bytes = payload::fetch(api, token, head, digest)?;
+    let bytes = payload::fetch(api, token, head, &prefix, digest)?;
     let directory = env::var_os("RUNNER_TEMP")
         .filter(|value| !value.is_empty())
         .map_or_else(env::temp_dir, std::path::PathBuf::from);
@@ -334,7 +345,7 @@ fn write_payload(
         digest.trim_start_matches("sha256:")
     ));
     fs::write(&path, bytes)?;
-    Ok(path)
+    Ok((path, reference))
 }
 
 fn summary_code(value: &str) -> String {
@@ -426,7 +437,11 @@ fn action_summary(verdict: &Result<Option<ActionReport>>) -> String {
             }
             if let (Some(digest), Some(payload)) = (report.digest(), &report.payload) {
                 let detail = match payload {
-                    Ok(_) => format!("✅ {}", summary_code(digest)),
+                    Ok((_, reference)) => format!(
+                        "✅ {} from {}",
+                        summary_code(digest),
+                        summary_code(reference)
+                    ),
                     Err(error) => format!("❌ {}", summary_code(error)),
                 };
                 writeln!(summary, "| Payload | {} |", detail.replace('|', "\\|")).unwrap();
@@ -484,7 +499,7 @@ fn action(values: &HashMap<String, String>, files: Vec<String>) -> Result<()> {
         _ => None,
     };
     let path = match payload {
-        Some(Ok(path)) => Some(
+        Some(Ok((path, _))) => Some(
             path.to_str()
                 .ok_or("The payload path is not valid UTF-8.")?,
         ),
@@ -594,6 +609,7 @@ fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
         "sign",
         "no-sign",
         "payload",
+        "payload-ref",
     ] {
         if values.contains_key(name) {
             return Err(format!("--{name} is only valid for claim.").into());
@@ -739,7 +755,7 @@ fn run(args: &[String]) -> Result<u8> {
                     values.insert(name.to_owned(), String::new());
                 }
                 "ci" | "workflow" | "check" | "files" | "summary" | "command" | "environment"
-                | "body-file" | "payload" => {
+                | "body-file" | "payload" | "payload-ref" => {
                     let value = if let Some(value) = inline {
                         value.to_owned()
                     } else {
@@ -816,6 +832,10 @@ fn claim(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
     );
     options.ci = selected_ci(values)?;
     options.files = files;
+    let prefix = match (values.get("payload"), values.get("payload-ref")) {
+        (None, Some(_)) => return Err("--payload-ref requires --payload.".into()),
+        (_, prefix) => payload::prefix(prefix.map_or(payload::DEFAULT_REF, String::as_str))?,
+    };
     let bytes = match values.get("payload") {
         Some(path) => {
             let bytes = payload::read(Path::new(path))?;
@@ -838,7 +858,7 @@ fn claim(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
     };
     // Push last, so failures before it leave nothing on the remote.
     if let Some(bytes) = bytes {
-        payload::publish(&cwd, &bytes, &payload::push_remote(&cwd)?)?;
+        payload::publish(&cwd, &bytes, &payload::push_remote(&cwd)?, &prefix)?;
     }
     println!("{output}");
     Ok(0)

@@ -117,6 +117,7 @@ Verification reads committed source at `GITHUB_SHA` and the workflow at `GITHUB_
 | `check` | Named check or glob; omitted or empty defaults to `*` |
 | `files` | Newline-separated Git pathspecs; omit to cover all tracked files; match repeated CLI `--files` arguments |
 | `require-signature` | `true` to skip only for Verified claims from PR authors with write access; defaults to `false`; see [Signed Claims](signed-claims.md) |
+| `payload-ref` | Ref prefix of claim payloads in the PR head repository; defaults to `refs/already-tested` and must match `claim --payload-ref`; see [Claim Payloads](payloads.md) |
 | `token` | Token for reading the PR author's public signing keys; defaults to `github.token` and needs no permissions |
 | `version` | Binary release to download; defaults to the Action's version |
 | `skip` output | The string `true` for a verified claim, otherwise `false` |

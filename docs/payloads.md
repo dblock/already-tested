@@ -12,7 +12,7 @@ Commit first, run the tests, then pass the file to `--payload`:
 already-tested claim --workflow .github/workflows/test.yml --check test-macos-latest --payload skip.txt
 ```
 
-The CLI stores the file, at most 1 MiB, as a Git blob and pushes it to `refs/already-tested/<sha256>` on the branch's push remote (`branch.<name>.pushRemote`, `remote.pushDefault`, the branch's upstream remote, or `origin`), using your own Git credentials. Pushing the same file again succeeds. These refs are not branches and do not appear in the branch list. The claim gains a `payload` field, and the disclosure shows it:
+The CLI stores the file, at most 1 MiB, as a Git blob and pushes it to `refs/already-tested/<sha256>` on the branch's push remote (`branch.<name>.pushRemote`, `remote.pushDefault`, the branch's upstream remote, or `origin`), using your own Git credentials. Pushing the same file again succeeds. These refs are not branches and do not appear in the branch list. To keep payloads elsewhere, pass `--payload-ref <prefix>`, such as `refs/ci/payloads`, and set the Action's `payload-ref` input to the same prefix; the claim never records it. The claim gains a `payload` field, and the disclosure shows it:
 
 ```text
 <!-- already-tested:v1 {"workflow":".github/workflows/test.yml","check":"test-macos-latest","hash":"sha256:…","payload":"sha256:…"} -->
@@ -48,7 +48,7 @@ Do not also add a full claim for the same check: a matching full claim skips the
 
 The output is empty when no payload claim matches or the file cannot be fetched, so the step runs every test. Treat the file as untrusted input from the PR author, like the rest of the PR: pass it through environment variables and arguments, never into a shell command or expression.
 
-The Action reads `refs/already-tested/<sha256>` from `pull_request.head.repo` with its `token`, so fork payloads come from the fork. Reading a private repository needs `contents: read`. Any fetch failure, size above 1 MiB, or digest mismatch runs CI normally with a warning.
+The Action reads `<payload-ref>/<sha256>`, `refs/already-tested/<sha256>` by default, from `pull_request.head.repo` with its `token`, so fork payloads come from the fork. Reading a private repository needs `contents: read`. Any fetch failure, size above 1 MiB, or digest mismatch runs CI normally with a warning.
 
 ## Skip the Slowest Tests
 

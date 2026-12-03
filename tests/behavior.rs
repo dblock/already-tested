@@ -2876,18 +2876,87 @@ fn payload_claims_push_to_the_branch_push_remote_and_report_errors() {
             .status
             .success()
     );
+    repo.git(&["checkout", "--", "README.md"]);
+    // A configured prefix, with a trailing slash ignored, holds the payload.
+    let custom = |prefix: &str| {
+        repo.cli(&[
+            "claim",
+            "--workflow",
+            WORKFLOW,
+            "--check",
+            "unit",
+            "--payload",
+            ".git/skip.txt",
+            "--payload-ref",
+            prefix,
+        ])
+    };
+    let output = custom("refs/ci/payloads/");
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        bare_git(
+            fork.path(),
+            &["cat-file", "-e", &format!("refs/ci/payloads/{hex}")]
+        )
+        .status
+        .success()
+    );
+    for (prefix, error) in [
+        ("ci-payloads", "The payload ref must start with refs/."),
+        (
+            "refs/heads/payloads",
+            "The payload ref cannot be under refs/heads/ or refs/tags/.",
+        ),
+        (
+            "refs/tags",
+            "The payload ref cannot be under refs/heads/ or refs/tags/.",
+        ),
+        (
+            "refs/bad..name",
+            "The payload ref is not a valid Git ref name.",
+        ),
+        (
+            "refs/.hidden",
+            "The payload ref is not a valid Git ref name.",
+        ),
+        (
+            "refs/x.lock",
+            "The payload ref is not a valid Git ref name.",
+        ),
+        ("refs/a b", "The payload ref is not a valid Git ref name."),
+        (
+            "refs//double",
+            "The payload ref is not a valid Git ref name.",
+        ),
+    ] {
+        let output = custom(prefix);
+        assert_eq!(output.status.code(), Some(1), "{prefix}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(error),
+            "{prefix}: {output:?}"
+        );
+    }
     let output = repo.cli(&[
-        "verify",
+        "claim",
         "--workflow",
         WORKFLOW,
-        "--payload",
-        ".git/skip.txt",
+        "--payload-ref",
+        "refs/ci/payloads",
     ]);
-    assert_eq!(output.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("--payload is only valid for claim."),
+        String::from_utf8_lossy(&output.stderr).contains("--payload-ref requires --payload."),
         "{output:?}"
     );
+    for name in ["--payload", "--payload-ref"] {
+        let output = repo.cli(&["verify", "--workflow", WORKFLOW, name, ".git/skip.txt"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("{name} is only valid for claim.")),
+            "{output:?}"
+        );
+    }
     let source = repo.git(&["rev-parse", "HEAD"]);
     let (result, written) = repo.github(
         &["ci", "--payload", ".git/skip.txt"],
@@ -2899,6 +2968,16 @@ fn payload_claims_push_to_the_branch_push_remote_and_report_errors() {
     assert_eq!(written, "skip=false\nsignature=none\npayload=\n");
     assert!(
         stdout(&result).contains("--payload is not valid for ci."),
+        "{result:?}"
+    );
+    let (result, _) = repo.github(
+        &["ci", "--payload-ref", "refs/ci/payloads"],
+        "".into(),
+        &source,
+        &[],
+    );
+    assert!(
+        stdout(&result).contains("--payload-ref is not valid for ci."),
         "{result:?}"
     );
 }
@@ -2917,10 +2996,10 @@ fn the_action_fetches_payloads_from_the_head_repository() {
     let temp = repo.path().join(".git/runner-temp");
     repo.write(".git/runner-temp/.keep", "");
     let summary = repo.path().join(".git/summary");
-    let routes = |blob: &str| {
+    let routes_under = |prefix: &str, blob: &str| {
         FakeGitHub::new(vec![
             (
-                format!("/repos/contributor/project/git/ref/already-tested/{hex}"),
+                format!("/repos/contributor/project/git/ref/{prefix}/{hex}"),
                 200,
                 serde_json::json!({ "object": { "type": "blob", "sha": oid } }).to_string(),
             ),
@@ -2931,6 +3010,7 @@ fn the_action_fetches_payloads_from_the_head_repository() {
             ),
         ])
     };
+    let routes = |blob: &str| routes_under("already-tested", blob);
     let run = |body: &str,
                head: serde_json::Value,
                github: &FakeGitHub,
@@ -2979,7 +3059,9 @@ fn the_action_fetches_payloads_from_the_head_repository() {
         "{summary_text}"
     );
     assert!(
-        summary_text.contains(&format!("| Payload | ✅ ` {digest} ` |")),
+        summary_text.contains(&format!(
+            "| Payload | ✅ ` {digest} ` from ` refs/already-tested/{hex} ` |"
+        )),
         "{summary_text}"
     );
     assert!(summary_text.contains("Matching claim with a payload; run CI with it."));
@@ -3030,6 +3112,43 @@ fn the_action_fetches_payloads_from_the_head_repository() {
             "{summary_text}"
         );
     }
+    // The payload-ref input selects the prefix; an empty one uses the default.
+    let custom = routes_under("ci/payloads", PAYLOAD);
+    let input = [("INPUT_PAYLOAD_REF", Some("refs/ci/payloads/"))];
+    let (output, summary_text) = run(&claim, head.clone(), &custom, &input);
+    assert_eq!(
+        output,
+        format!("skip=false\nsignature=none\npayload={}\n", path.display()),
+        "{summary_text}"
+    );
+    assert!(
+        summary_text.contains(&format!("from ` refs/ci/payloads/{hex} ` |")),
+        "{summary_text}"
+    );
+    let (output, _) = run(
+        &claim,
+        head.clone(),
+        &github,
+        &[("INPUT_PAYLOAD_REF", Some(""))],
+    );
+    assert_eq!(
+        output,
+        format!("skip=false\nsignature=none\npayload={}\n", path.display())
+    );
+    // An invalid payload-ref runs CI normally without fetching.
+    let unused = routes(PAYLOAD);
+    let (output, summary_text) = run(
+        &claim,
+        head.clone(),
+        &unused,
+        &[("INPUT_PAYLOAD_REF", Some("refs/heads/payloads"))],
+    );
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
+    assert!(
+        summary_text.contains("The payload ref cannot be under refs/heads/ or refs/tags/."),
+        "{summary_text}"
+    );
+    assert!(unused.requests().is_empty());
     // A full claim skips without fetching, and rejected claims fetch nothing.
     let quiet = routes(PAYLOAD);
     let (output, _) = run(

@@ -122,6 +122,7 @@ already-tested claim --workflow <path> [--check <name-or-glob>] [options]
 | `--command <text>` | Command already validated; recorded, never executed |
 | `--environment <text>` | Environment actually validated; recorded, not compared or inferred |
 | `--payload <path>` | Push a file of at most 1 MiB as a Git blob to `refs/already-tested/<sha256>` on the push remote and record its digest; such a claim does not skip; see [Claim Payloads](payloads.md) |
+| `--payload-ref <prefix>` | With `--payload`, push to `<prefix>/<sha256>` instead; it must start with `refs/`, cannot be under `refs/heads/` or `refs/tags/`, and may contain only letters, digits, `.`, `_`, `-`, and `/`; the workflow's `payload-ref` input must match |
 | `--raw` | Canonical comment only, followed by its signature when signed; incompatible with summary, command, and environment metadata |
 | `--sign`, `--no-sign` | Sign or do not sign, overriding `already-tested.sign` and `commit.gpgsign`; see [Signed Claims](signed-claims.md) |
 | `--help` | Usage; no repository needed |
