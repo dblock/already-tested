@@ -246,14 +246,25 @@ fn snapshot(options: &Options) -> Result<Snapshot> {
         }
     }
     let patterns = normalize_files(&options.files)?;
-    let root = text(git(
+    // One process finds the work tree and resolves the source commit; Git
+    // startup dominates verification time.
+    let output = text(git(
         &options.cwd,
-        &["rev-parse", "--show-toplevel"],
+        &[
+            "rev-parse",
+            "--show-toplevel",
+            "--verify",
+            &format!("{}^{{commit}}", options.r#ref),
+        ],
         None,
         &[],
     )?)?;
-    let root = root.strip_suffix('\n').unwrap_or(&root);
+    let (root, commit) = output
+        .strip_suffix('\n')
+        .and_then(|output| output.rsplit_once('\n'))
+        .ok_or_else(|| Error("Invalid Git rev-parse output.".into()))?;
     let root = Path::new(root.strip_suffix('\r').unwrap_or(root));
+    let commit = commit.trim().to_owned();
     let resolve = |value: &str| -> Result<String> {
         Ok(text(git(
             root,
@@ -264,7 +275,6 @@ fn snapshot(options: &Options) -> Result<Snapshot> {
         .trim()
         .into())
     };
-    let commit = resolve(&options.r#ref)?;
     // Keep the scratch index off the caller's index and disable read-tree hooks.
     let temporary = tempfile::Builder::new()
         .prefix(".already-tested-index-")
