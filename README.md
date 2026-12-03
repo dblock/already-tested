@@ -92,7 +92,7 @@ Starting with 0.5.0, a claim can hand CI a file instead of skipping it, such as 
 already-tested claim --workflow .github/workflows/test.yml --check test-linux --payload skip.txt
 ```
 
-The CLI pushes the file as a Git blob next to the branch, and the claim records its digest. The Action checks the file against that digest and returns its path in the `payload` output; your workflow decides what it means. See [claim payloads](docs/payloads.md) for a complete example.
+The CLI pushes the file as a Git blob next to the branch, and the claim records its digest. The Action checks the file against that digest and returns its path in the `payload` output; your workflow decides what it means. See [claim payloads](docs/payloads.md) for a complete example and for `already-tested prune`, which deletes payloads that no open PR needs.
 
 ## Documentation
 

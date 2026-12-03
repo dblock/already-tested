@@ -50,6 +50,32 @@ The output is empty when no payload claim matches or the file cannot be fetched,
 
 The Action reads `<payload-ref>/<sha256>`, `refs/already-tested/<sha256>` by default, from `pull_request.head.repo` with its `token`, so fork payloads come from the fork. Reading a private repository needs `contents: read`. Any fetch failure, size above 1 MiB, or digest mismatch runs CI normally with a warning.
 
+## Prune Payloads
+
+Payload refs stay in the repository you pushed them to until you prune them. Run `prune` from your checkout after PRs merge or close:
+
+```bash
+already-tested prune --dry-run
+already-tested prune
+```
+
+It lists `refs/already-tested/*` on the push remote, reads every open PR in the base repository with the [GitHub CLI](https://cli.github.com/) (`gh`, signed in), keeps each payload that a claim in an open PR still carries, and deletes the rest with `git push --delete` and your own Git credentials:
+
+```text
+Kept refs/already-tested/ab1a22… (#39).
+Deleted refs/already-tested/022d55….
+Deleted 1 payload ref from origin; kept 1.
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--remote <name>` | Remote to prune; defaults to the push remote that `claim` uses |
+| `--payload-ref <prefix>` | Ref prefix to prune; defaults to `refs/already-tested` |
+| `--repository <owner/name>` | Repository whose open PRs keep payloads; defaults to the GitHub repository of the `upstream` remote, or else of the pruned remote |
+| `--dry-run` | Print what would be deleted without deleting it |
+
+If `gh` is missing or cannot list open PRs, nothing is deleted. A payload pushed for a claim that is not in an open PR yet is deleted; run `claim` again to push it back. Pruning too much never skips CI by mistake: a missing payload only runs CI normally.
+
 ## Skip the Slowest Tests
 
 Pick the slowest tenth of the tests that passed locally and hand that list to CI. Run these steps on committed source.

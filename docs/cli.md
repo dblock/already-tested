@@ -132,6 +132,10 @@ Quote globs to prevent shell expansion. Explicit CLI `--check ''` is invalid; on
 
 Metadata must be nonempty, single-line, and NUL-free. Summary HTML is escaped and inline code safely handles backticks. Success exits zero; invalid options or repository state exit one on stderr without emitting a claim.
 
+## Prune Payloads
+
+`already-tested prune [--remote <name>] [--payload-ref <prefix>] [--repository <owner/name>] [--dry-run]` deletes payload refs that no claim in an open PR carries. It needs the GitHub CLI. See [Prune Payloads](payloads.md#prune-payloads).
+
 ## Custom Summary and Raw Output
 
 ```sh
