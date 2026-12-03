@@ -2,11 +2,11 @@
 applyTo: "**"
 ---
 
-<!-- already-tested:managed sha256:68c6aa7aef9ccb649f891285668643ba86e0691ea184e1e9f5a4ea9506f6dcb7 -->
-<!-- already-tested:instructions v0.4.1 -->
+<!-- already-tested:managed sha256:afd412bbe0417d51d51af5e8be2fe8b777fdcfa1223610cbcd6a6ee248d5909d -->
+<!-- already-tested:instructions v0.5.0 -->
 # Local CI Claims
 
-These consumer instructions ship with already-tested v0.4.1. Read the project's own agent instructions, CI workflows, check mappings, and environment policy first. Project-specific commands and stricter policies take precedence; this document does not grant permission to skip CI.
+These consumer instructions ship with already-tested v0.5.0. Read the project's own agent instructions, CI workflows, check mappings, and environment policy first. Project-specific commands and stricter policies take precedence; this document does not grant permission to skip CI.
 
 ## Run Complete Checks
 

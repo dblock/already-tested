@@ -19,7 +19,7 @@ inputs:
     required: false
   version:
     description: Binary release version; defaults to the version of this Action.
-    default: v0.4.1
+    default: v0.5.0
     required: false
 outputs:
   skip:
@@ -28,6 +28,9 @@ outputs:
   signature:
     description: Signature of the deciding claim, verified, unverified, or none when it is unsigned or no claim matches.
     value: ${{ steps.verify.outputs.signature }}
+  payload:
+    description: Path to the file transported by the matching claim, fetched from the PR head repository and checked against the claim's digest; empty when there is none or it cannot be fetched. Such a claim sets skip to false.
+    value: ${{ steps.verify.outputs.payload }}
 runs:
   using: composite
   steps:

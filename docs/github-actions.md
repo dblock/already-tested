@@ -121,6 +121,7 @@ Verification reads committed source at `GITHUB_SHA` and the workflow at `GITHUB_
 | `version` | Binary release to download; defaults to the Action's version |
 | `skip` output | The string `true` for a verified claim, otherwise `false` |
 | `signature` output | `verified` or `unverified` for a signed matching claim, otherwise `none`; see [Signed Claims](signed-claims.md#labels) |
+| `payload` output | Path to the file a matching payload claim transports, checked against its digest; otherwise empty; see [Claim Payloads](payloads.md) |
 
 Compare the output string explicitly: `if: steps.tested.outputs.skip != 'true'`. Installation and verification failures request normal CI. A failure writing `GITHUB_OUTPUT` fails the Action instead of silently reporting a result.
 

@@ -1,3 +1,4 @@
+use already_tested::payload;
 use already_tested::signature::{self, Status, Verifier};
 use already_tested::{
     Ci, Options, Verification, create_claim, head_commit, trim_js, valid_commit,
@@ -12,7 +13,7 @@ use std::path::Path;
 
 mod instructions;
 
-const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--sign | --no-sign]
+const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--payload <path>] [--sign | --no-sign]
        already-tested verify --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>] [--json]
        already-tested ci [--ci <system>] [--workflow <path>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>]
        already-tested agent-instructions show
@@ -29,6 +30,7 @@ Options:
   --summary <text>       Disclosure label (default: <check> - passed)
   --command <text>       Command already validated; recorded, never executed
   --environment <text>   Environment actually validated; recorded, never inferred
+  --payload <path>      Push a file of at most 1 MiB as a Git blob to the push remote and record its digest
   --raw                 Print only the canonical hidden claim, without display metadata
   --sign                Sign the claim with Git's commit-signing key and format
   --no-sign             Do not sign, overriding already-tested.sign and commit.gpgsign
@@ -96,6 +98,9 @@ fn format_claim(
         format!("- **Check:** {}", code(check)),
         format!("- **Commit:** {}", code(&head_commit(cwd)?)),
     ]);
+    if let Some(payload) = value["payload"].as_str() {
+        lines.push(format!("- **Payload:** {}", code(payload)));
+    }
     if let Some(signature) = signature {
         lines.push(format!("- **Signature:** {}", code(&signature.signer())));
     }
@@ -118,11 +123,29 @@ struct ActionReport {
     signature: Option<Status>,
     /// Why a matching claim cannot skip CI when signatures are required.
     rejected: Option<String>,
+    /// The PR head repository, which holds payloads.
+    head: Option<String>,
+    /// The fetched payload's path, or why it could not be fetched.
+    payload: Option<std::result::Result<std::path::PathBuf, String>>,
 }
 
 impl ActionReport {
+    /// The accepted matching claim's payload digest, if any.
+    fn digest(&self) -> Option<&str> {
+        match &self.verification {
+            Verification::Matched {
+                payload: Some(payload),
+                ..
+            } if self.rejected.is_none() => Some(payload),
+            _ => None,
+        }
+    }
+
     fn skip(&self) -> bool {
-        matches!(self.verification, Verification::Matched { .. }) && self.rejected.is_none()
+        matches!(
+            self.verification,
+            Verification::Matched { payload: None, .. }
+        ) && self.rejected.is_none()
     }
 }
 
@@ -151,6 +174,7 @@ fn action_verdict(
         "json",
         "sign",
         "no-sign",
+        "payload",
     ] {
         if values.contains_key(name) {
             return Err(format!("--{name} is not valid for ci.").into());
@@ -225,6 +249,11 @@ fn signed_report(options: Options, body: &str, event: &serde_json::Value) -> Res
         verification: Verification::NoMatch,
         signature: None,
         rejected: None,
+        head: event
+            .pointer("/pull_request/head/repo/full_name")
+            .and_then(|name| name.as_str())
+            .map(str::to_owned),
+        payload: None,
     };
     if !body.contains(already_tested::PREFIX) {
         return Ok(report);
@@ -243,18 +272,18 @@ fn signed_report(options: Options, body: &str, event: &serde_json::Value) -> Res
         .or_else(|| env::var("GITHUB_TOKEN").ok());
     let mut verifier = Verifier::new(&api, token.as_deref(), author);
     let mut first = None;
-    visit_matching_claims(body, &report.options, |check, claim| {
+    visit_matching_claims(body, &report.options, |check, payload, claim| {
         let signatures = signature::signatures(body, claim);
         let status = (!signatures.is_empty()).then(|| verifier.verify(claim, &signatures));
         let verified = status.as_ref().is_some_and(Status::is_verified);
         if verified || first.is_none() {
-            first = Some((check.to_owned(), status));
+            first = Some((check.to_owned(), payload.map(str::to_owned), status));
         }
         // Without a requirement, the first match decides; otherwise keep
         // looking for a verified claim among the remaining matches.
         Ok(verified || !required)
     })?;
-    let Some((check, status)) = first else {
+    let Some((check, payload, status)) = first else {
         return Ok(report);
     };
     if required {
@@ -277,9 +306,35 @@ fn signed_report(options: Options, body: &str, event: &serde_json::Value) -> Res
             Some(Status::Verified { .. }) => None,
         };
     }
-    report.verification = Verification::Matched { check };
+    report.verification = Verification::Matched { check, payload };
     report.signature = status;
+    if let Some(digest) = report.digest() {
+        report.payload = Some(
+            write_payload(&api, token.as_deref(), report.head.as_deref(), digest)
+                .map_err(|error| error.to_string()),
+        );
+    }
     Ok(report)
+}
+
+/// Fetch the payload from the PR head repository into `RUNNER_TEMP`.
+fn write_payload(
+    api: &str,
+    token: Option<&str>,
+    head: Option<&str>,
+    digest: &str,
+) -> Result<std::path::PathBuf> {
+    let head = head.ok_or("The PR head repository is missing.")?;
+    let bytes = payload::fetch(api, token, head, digest)?;
+    let directory = env::var_os("RUNNER_TEMP")
+        .filter(|value| !value.is_empty())
+        .map_or_else(env::temp_dir, std::path::PathBuf::from);
+    let path = directory.join(format!(
+        "already-tested-payload-{}",
+        digest.trim_start_matches("sha256:")
+    ));
+    fs::write(&path, bytes)?;
+    Ok(path)
 }
 
 fn summary_code(value: &str) -> String {
@@ -324,6 +379,9 @@ fn action_summary(verdict: &Result<Option<ActionReport>>) -> String {
                 Verification::Matched { .. } if report.skip() => summary.push_str(
                     "**Matching local claim; gated work may be skipped.**\n\n",
                 ),
+                Verification::Matched { .. } if report.digest().is_some() => summary.push_str(
+                    "**Run CI with the claim's payload.**\n\nA matching claim transports a file for the gated work; it does not skip it.\n\n",
+                ),
                 Verification::Matched { .. } => writeln!(
                     summary,
                     "**Run CI normally.**\n\nSigned claims are required. {}\n",
@@ -358,13 +416,20 @@ fn action_summary(verdict: &Result<Option<ActionReport>>) -> String {
                 }
                 .unwrap();
             }
-            if let Verification::Matched { check } = &report.verification {
+            if let Verification::Matched { check, .. } = &report.verification {
                 writeln!(
                     summary,
                     "| Matched claim | {} |",
                     summary_code(check).replace('|', "\\|")
                 )
                 .unwrap();
+            }
+            if let (Some(digest), Some(payload)) = (report.digest(), &report.payload) {
+                let detail = match payload {
+                    Ok(_) => format!("✅ {}", summary_code(digest)),
+                    Err(error) => format!("❌ {}", summary_code(error)),
+                };
+                writeln!(summary, "| Payload | {} |", detail.replace('|', "\\|")).unwrap();
             }
             if let Some(status) = &report.signature {
                 writeln!(
@@ -414,19 +479,42 @@ fn action(values: &HashMap<String, String>, files: Vec<String>) -> Result<()> {
         Some(status) if status.is_verified() => "verified",
         Some(_) => "unverified",
     };
+    let payload = match &verdict {
+        Ok(Some(report)) => report.payload.as_ref(),
+        _ => None,
+    };
+    let path = match payload {
+        Some(Ok(path)) => Some(
+            path.to_str()
+                .ok_or("The payload path is not valid UTF-8.")?,
+        ),
+        _ => None,
+    };
+    if path.is_some_and(|path| path.contains(['\r', '\n'])) {
+        return Err("The payload path cannot be written as an output.".into());
+    }
     let output = env::var_os("GITHUB_OUTPUT").ok_or("GITHUB_OUTPUT is missing.")?;
     write!(
         OpenOptions::new().create(true).append(true).open(output)?,
-        "skip={skip}\nsignature={signature}\n"
+        "skip={skip}\nsignature={signature}\npayload={}\n",
+        path.unwrap_or_default()
     )?;
     println!(
         "already-tested: {}",
         if skip {
             "Matching claim; duplicate tests may be skipped."
+        } else if path.is_some() {
+            "Matching claim with a payload; run CI with it."
         } else {
             "No verified claim; run CI normally."
         }
     );
+    if let Some(Err(error)) = payload {
+        annotation(
+            "warning",
+            &format!("Could not fetch the claim's payload; running CI normally. {error}"),
+        );
+    }
     if let Some(status) = status {
         let level = if status.is_verified() {
             "notice"
@@ -505,6 +593,7 @@ fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
         "environment",
         "sign",
         "no-sign",
+        "payload",
     ] {
         if values.contains_key(name) {
             return Err(format!("--{name} is only valid for claim.").into());
@@ -523,8 +612,23 @@ fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
     options.files = files;
     let body = claim_text(values)?;
     let verification = verify_committed_claim(&body, &options)?;
+    let mut payload = None;
     let (matched_check, reason, message) = match &verification {
-        Verification::Matched { check } => (
+        Verification::Matched {
+            check,
+            payload: Some(digest),
+        } => {
+            payload = Some(digest);
+            (
+                Some(check),
+                "matched_payload",
+                "A canonical claim covers this gate and committed content and transports a payload; run CI with it.",
+            )
+        }
+        Verification::Matched {
+            check,
+            payload: None,
+        } => (
             Some(check),
             "matched",
             "A canonical claim covers this gate and committed content.",
@@ -540,7 +644,8 @@ fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
             "No canonical claim covers this gate with matching committed files, file selection, and workflow. Run CI normally.",
         ),
     };
-    let skip = matched_check.is_some();
+    let matched = matched_check.is_some();
+    let skip = matched && payload.is_none();
     if values.contains_key("json") {
         println!(
             "{}",
@@ -551,6 +656,7 @@ fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
                 "workflow": options.workflow,
                 "check": options.check,
                 "matched_check": matched_check,
+                "payload": payload,
             })
         );
     } else {
@@ -558,8 +664,11 @@ fn verify(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
         if let Some(check) = matched_check {
             println!("Matched scope: {check}");
         }
+        if let Some(digest) = payload {
+            println!("Payload: {digest}");
+        }
     }
-    Ok(u8::from(!skip))
+    Ok(u8::from(!matched))
 }
 
 fn run(args: &[String]) -> Result<u8> {
@@ -630,7 +739,7 @@ fn run(args: &[String]) -> Result<u8> {
                     values.insert(name.to_owned(), String::new());
                 }
                 "ci" | "workflow" | "check" | "files" | "summary" | "command" | "environment"
-                | "body-file" => {
+                | "body-file" | "payload" => {
                     let value = if let Some(value) = inline {
                         value.to_owned()
                     } else {
@@ -669,52 +778,69 @@ fn run(args: &[String]) -> Result<u8> {
         if positionals != ["claim"] {
             return Err(HELP.trim_end().into());
         }
-        for name in ["body-file", "json"] {
-            if values.contains_key(name) {
-                return Err(format!("--{name} is only valid for verify.").into());
-            }
-        }
-        for name in ["summary", "command", "environment"] {
-            if let Some(value) = values.get(name) {
-                if values.contains_key("raw") {
-                    return Err("--raw cannot be combined with display metadata.".into());
-                }
-                if trim_js(value).is_empty() || value.contains(['\0', '\r', '\n']) {
-                    return Err(format!(
-                        "--{name} must be a nonempty single-line value without NUL characters."
-                    )
-                    .into());
-                }
-            }
-        }
-        let flag = match (values.contains_key("sign"), values.contains_key("no-sign")) {
-            (true, true) => return Err("--sign cannot be combined with --no-sign.".into()),
-            (true, false) => Some(true),
-            (false, true) => Some(false),
-            (false, false) => None,
-        };
-        let cwd = env::current_dir()?;
-        let mut options = Options::new(
-            &cwd,
-            values.get("workflow").cloned().unwrap_or_default(),
-            values.get("check").cloned().unwrap_or_else(|| "*".into()),
-        );
-        options.ci = selected_ci(&values)?;
-        options.files = files;
-        let claim = create_claim(&options)?;
-        let signature = if signature::signing_requested(&cwd, flag)? {
-            Some(signature::sign(&cwd, &claim)?)
-        } else {
-            None
-        };
-        let output = if values.contains_key("raw") {
-            let comment = signature.as_ref().map(signature::Signature::comment);
-            format!("{claim}{}", comment.unwrap_or_default())
-        } else {
-            format_claim(&claim, signature.as_ref(), &values, &cwd)?
-        };
-        println!("{output}");
+        return claim(&values, files);
     }
+    Ok(0)
+}
+
+fn claim(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
+    for name in ["body-file", "json"] {
+        if values.contains_key(name) {
+            return Err(format!("--{name} is only valid for verify.").into());
+        }
+    }
+    for name in ["summary", "command", "environment"] {
+        if let Some(value) = values.get(name) {
+            if values.contains_key("raw") {
+                return Err("--raw cannot be combined with display metadata.".into());
+            }
+            if trim_js(value).is_empty() || value.contains(['\0', '\r', '\n']) {
+                return Err(format!(
+                    "--{name} must be a nonempty single-line value without NUL characters."
+                )
+                .into());
+            }
+        }
+    }
+    let flag = match (values.contains_key("sign"), values.contains_key("no-sign")) {
+        (true, true) => return Err("--sign cannot be combined with --no-sign.".into()),
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        (false, false) => None,
+    };
+    let cwd = env::current_dir()?;
+    let mut options = Options::new(
+        &cwd,
+        values.get("workflow").cloned().unwrap_or_default(),
+        values.get("check").cloned().unwrap_or_else(|| "*".into()),
+    );
+    options.ci = selected_ci(values)?;
+    options.files = files;
+    let bytes = match values.get("payload") {
+        Some(path) => {
+            let bytes = payload::read(Path::new(path))?;
+            options.payload = Some(payload::digest(&bytes));
+            Some(bytes)
+        }
+        None => None,
+    };
+    let claim = create_claim(&options)?;
+    let signature = if signature::signing_requested(&cwd, flag)? {
+        Some(signature::sign(&cwd, &claim)?)
+    } else {
+        None
+    };
+    let output = if values.contains_key("raw") {
+        let comment = signature.as_ref().map(signature::Signature::comment);
+        format!("{claim}{}", comment.unwrap_or_default())
+    } else {
+        format_claim(&claim, signature.as_ref(), values, &cwd)?
+    };
+    // Push last, so failures before it leave nothing on the remote.
+    if let Some(bytes) = bytes {
+        payload::publish(&cwd, &bytes, &payload::push_remote(&cwd)?)?;
+    }
+    println!("{output}");
     Ok(0)
 }
 
@@ -737,6 +863,7 @@ fn main() {
                         "reason": "error",
                         "message": error.to_string(),
                         "matched_check": null,
+                        "payload": null,
                     })
                 );
             } else {

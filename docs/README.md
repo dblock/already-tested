@@ -17,6 +17,7 @@ Choose how much work to skip and adapt the complete examples:
 | [Agent Instructions](agents.md) | Release-matched guidance, check mappings, and environment policies |
 | [CLI Installation and Reference](cli.md) | Platform installers, bundled instructions, claim commands, and options |
 | [Signed Claims](signed-claims.md) | Sign claims with your Git key, Verified labels, and requiring signatures |
+| [Claim Payloads](payloads.md) | Hand CI a signed file, such as a list of the slowest tests to skip |
 | [Configuration](configuration.md) | Check globs, shared gates, file filters, and complete matching examples |
 | [Troubleshooting](troubleshooting.md) | Why CI ran, checkout requirements, errors, and limitations |
 
