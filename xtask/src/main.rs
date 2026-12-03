@@ -34,6 +34,10 @@ fn documents(root: &Path) -> Result<()> {
         }
     }
     checks::yaml_names(&fs::read_to_string(root.join("action.yml"))?)?;
+    checks::azure_template_names(&fs::read_to_string(
+        root.join("templates/azure-pipelines.yml"),
+    )?)
+    .map_err(|error| format!("templates/azure-pipelines.yml: {error}"))?;
     checks::yaml_names(&fs::read_to_string(
         root.join(".github/actions/setup-dylint/action.yml"),
     )?)?;

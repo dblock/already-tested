@@ -24,8 +24,8 @@ Run tests against committed source, then paste the generated expandable section 
 Verify reads a claim or PR description from stdin or --body-file and checks committed HEAD.
 
 Options:
-  --ci <system>         auto (default) or github-actions
-  --workflow <path>      Tracked .github/workflows/*.yml or *.yaml file
+  --ci <system>         auto (default), github-actions, or azure-pipelines
+  --workflow <path>      Tracked repository-relative .yml or .yaml pipeline file
   --check <identifier>   Check name or glob (default: * claims all work covered by the workflow gate)
   --files <pattern>      Git path pattern; repeat to select files (default: all tracked files)
   --summary <text>       Disclosure label (default: <check> - passed)
@@ -47,7 +47,7 @@ Options:
   --version             Show the package version
 
 Verify exit codes: 0 = match, 1 = no match, 2 = invalid input or verification error.
-Automatic CI selection currently defaults to GitHub Actions.
+Automatic CI selection is GitHub Actions; pass --ci azure-pipelines for Azure.
 Claims are signed when already-tested.sign, or otherwise commit.gpgsign, is true in Git config.
 The ci command publishes the selected CI system's skip output.
 ";
@@ -612,8 +612,59 @@ fn selected_ci(values: &HashMap<String, String>) -> Result<Ci> {
 }
 
 fn ci(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
-    selected_ci(values)?.resolve()?;
-    action(values, files)?;
+    if selected_ci(values)?.resolve()? == Ci::AzurePipelines {
+        azure_pipelines(values, files)
+    } else {
+        action(values, files)?;
+        Ok(0)
+    }
+}
+
+fn azure_pipelines(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
+    let verdict = (|| -> Result<(bool, &str)> {
+        reject_claim_options(values)?;
+        if env::var("BUILD_REASON").as_deref() != Ok("PullRequest")
+            || env::var("BUILD_REPOSITORY_PROVIDER").as_deref() != Ok("TfsGit")
+        {
+            return Ok((false, "Not an Azure Repos PR build; run CI normally."));
+        }
+        if require_signature()? {
+            return Err("Azure Pipelines signature verification is not supported.".into());
+        }
+        let workflow = values.get("workflow").ok_or("--workflow is required.")?;
+        let (check, files) = ci_scope(values, files);
+        let mut options = Options::new(env::current_dir()?, workflow, check);
+        options.ci = Ci::AzurePipelines;
+        // PR validation tests the queued merge, not the PR head or a newer API revision.
+        options.r#ref = env::var("BUILD_SOURCEVERSION")
+            .ok()
+            .filter(|value| valid_commit(value))
+            .ok_or("BUILD_SOURCEVERSION is missing or is not a full commit ID.")?;
+        options.files = files;
+        Ok(
+            match verify_committed_claim(&claim_text(values)?, &options)? {
+                Verification::Matched { payload: None, .. } => {
+                    (true, "Matching claim; duplicate tests may be skipped.")
+                }
+                Verification::Matched { .. } => (
+                    false,
+                    "Matching claim with a payload, which Azure Pipelines doesn't support; run CI normally.",
+                ),
+                Verification::NoMatch => (false, "No verified claim; run CI normally."),
+            },
+        )
+    })();
+    let (skip, message) = match verdict {
+        Ok((skip, message)) => (skip, message.to_owned()),
+        Err(error) => (false, format!("{error} Running CI normally.")),
+    };
+    // The agent hides logging commands, so print the decision for the log first.
+    // Escape it so no message can become a logging command.
+    writeln!(
+        std::io::stdout().lock(),
+        "already-tested: {}\n##vso[task.setvariable variable=skip;isOutput=true]{skip}",
+        message.replace(['\r', '\n'], " ").replace("##", "# #")
+    )?;
     Ok(0)
 }
 

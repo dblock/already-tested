@@ -122,6 +122,27 @@ pub fn yaml_names(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that an Azure Pipelines template has steps, each with a title-case `displayName`.
+pub fn azure_template_names(text: &str) -> Result<(), String> {
+    let documents = YamlLoader::load_from_str(text).map_err(|error| error.to_string())?;
+    let [document] = documents.as_slice() else {
+        return Err("Azure templates must contain one document".into());
+    };
+    match document["steps"].as_vec() {
+        Some(steps) if !steps.is_empty() => {
+            if steps
+                .iter()
+                .all(|step| step["displayName"].as_str().is_some_and(title_case))
+            {
+                Ok(())
+            } else {
+                Err("Azure template step display names must be nonempty title-case strings".into())
+            }
+        }
+        _ => Err("Azure templates must contain steps".into()),
+    }
+}
+
 fn check_name(mapping: &Yaml) -> Result<(), String> {
     if mapping["name"].is_badvalue() {
         return Ok(());
@@ -228,6 +249,18 @@ mod tests {
         assert!(yaml_names("jobs:\n  x:\n    steps:\n      - name: 7\n").is_err());
         assert!(yaml_names("jobs: [broken\n").is_err());
         assert!(yaml_names("name: Test\nname: Lint\n").is_err());
+        assert!(
+            azure_template_names(
+                "steps:\n  - pwsh: echo\n    name: tested\n    displayName: Verify Local CI Claim\n"
+            )
+            .is_ok()
+        );
+        assert!(azure_template_names("steps:\n  - pwsh: echo\n    name: tested\n").is_err());
+        assert!(
+            azure_template_names("steps:\n  - pwsh: echo\n    displayName: verify it\n").is_err()
+        );
+        assert!(azure_template_names("steps: []\n").is_err());
+        assert!(azure_template_names("steps: [broken\n").is_err());
     }
 
     #[test]

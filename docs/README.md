@@ -12,6 +12,7 @@ Then choose how much work to skip and adapt a complete example:
 | --- | --- |
 | [Skip Individual Steps](github-actions.md) | A named gate before setup, dependency installation, and tests, including matrix jobs |
 | [Skip All Remaining Jobs](skip-jobs.md) | A small prerequisite job that skips every covered job before allocating runners |
+| [Azure Pipelines](azure-pipelines.md) | An Azure Repos PR gate for a single-repository YAML pipeline |
 | [Agent Instructions](agents.md) | Release-matched guidance, check mappings, and environment policies |
 | [CLI Installation and Reference](cli.md) | Platform installers, bundled instructions, claim commands, and options |
 | [Signed Claims](signed-claims.md) | Sign claims with your Git key, Verified labels, and requiring signatures |
