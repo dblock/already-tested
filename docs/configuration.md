@@ -2,17 +2,15 @@
 
 [Documentation](README.md) | [Action Reference](github-actions.md#inputs-and-output)
 
-By default, claims bind all tracked files plus the executing workflow. Check identities describe the tested work; file filters describe its committed inputs. Both must match the workflow's gate.
+By default, a claim covers all tracked files plus the executing workflow. The check name says which work was tested, and file filters say which committed inputs it used. Both must match the workflow's gate.
 
 ## Environment Policy
 
-`--environment` records the actual tested environment but is not compared or hashed. There is no automatic version tolerance: a content match is not a decision that different OS versions, CPU architectures, or toolchains are equivalent.
-
-Use [environment-matching instructions](agents.md#environment-matching) to require exact matching by default and document any project-approved exceptions in `AGENTS.md`. Encode required distinctions in check IDs, such as `test-macos-26.6-arm64`, and keep actual versions in the disclosure even when a permitted difference applies.
+`--environment` is recorded but never compared or hashed, so a content match says nothing about OS, CPU, or toolchain differences. Require exact matching by default, document any approved exceptions in `AGENTS.md`, and put required distinctions in check IDs, such as `test-macos-26.6-arm64`. See [environment matching](agents.md#environment-matching).
 
 ## Check Globs
 
-Both `--check` and Action `check` accept names or case-sensitive globs. Quote patterns in the shell and YAML.
+`--check` and the Action's `check` accept names or case-sensitive globs. Quote patterns in the shell and in YAML.
 
 | Pattern | Meaning |
 | --- | --- |
@@ -23,11 +21,11 @@ Both `--check` and Action `check` accept names or case-sensitive globs. Quote pa
 | `{test,lint}-*` | Either test or lint checks |
 | `*` | All valid check names; the default blanket scope |
 
-Named IDs are 1-128 ASCII letters, numbers, periods, underscores, colons, slashes, or hyphens, beginning with a letter/number. Patterns are 1-128 ASCII characters without whitespace or control characters and must match at least one valid named ID. [globset syntax](https://docs.rs/globset/latest/globset/#syntax) applies, including brace alternatives and supported `**` forms. Backslash escaping is enabled on every platform; ordinary wildcards match `/` too.
+Names are 1-128 ASCII letters, numbers, periods, underscores, colons, slashes, or hyphens, starting with a letter or number. Patterns are 1-128 ASCII characters without whitespace or control characters, and must match at least one valid name. They use [globset syntax](https://docs.rs/globset/latest/globset/#syntax), including brace alternatives and supported `**` forms. Backslash escapes work on every platform, and ordinary wildcards also match `/`.
 
 ### Full-Scope Coverage
 
-One claim must cover every name the gate can match, with matching files and workflow. Overlap is insufficient, and separate partial claims are never combined:
+One claim must cover every name the gate can match, with matching files and workflow. Overlap is not enough, and separate partial claims are never combined:
 
 | Agent Claim | Workflow Gate | Skips? |
 | --- | --- | --- |
@@ -48,13 +46,13 @@ already-tested claim \
   --environment '<all actual tested OS, CPU, and toolchain versions>'
 ```
 
-That claim can satisfy a step gate with `check: test-linux` or a prerequisite gate with `check: 'test-*'`. It cannot satisfy a `lint` gate or the default `*` gate. Use the [full prerequisite workflow](skip-jobs.md#complete-workflow) and change only its scope when gating a group of jobs.
+That claim satisfies a step gate with `check: test-linux` or a prerequisite gate with `check: 'test-*'`, but not a `lint` gate or the default `*` gate. To gate a group of jobs, use the [full prerequisite workflow](skip-jobs.md#complete-workflow) and change only its scope.
 
-Matching compares the scopes' valid check names, not the spelling of one glob against another. Complexity limits deliberately request normal CI rather than attempting an unbounded comparison; see [scope limits](../DESIGN.md#github-action).
+Matching compares the sets of valid names each scope covers, not the glob text. Patterns too complex to compare run CI normally; see [scope limits](../DESIGN.md#github-action).
 
 ### Complete Group Example
 
-This `.github/workflows/test.yml` gates unit and integration test jobs together, while lint always runs independently. Replace `<version>` with your chosen Action tag:
+This `.github/workflows/test.yml` gates the unit and integration test jobs together, while lint always runs. Replace `<version>` with an Action tag:
 
 ```yaml
 name: Test
@@ -117,11 +115,11 @@ already-tested claim \
   --environment '<actual Linux, CPU, and toolchain versions>'
 ```
 
-Paste the complete output into the PR description. Both test jobs can skip; lint still runs. If only unit tests passed, use individual named gates as described in [Skip Individual Steps](github-actions.md), or omit the group claim and let CI run. A `test-unit` claim cannot skip this group.
+Paste the complete output into the PR description. Both test jobs skip; lint still runs. A `test-unit` claim cannot skip this group: if only unit tests passed, use [individual named gates](github-actions.md) or let CI run.
 
 ## File Selection
 
-Use identical Git pathspecs in the workflow and claim command. This step-gate fragment includes source, tests, and a dependency lock file:
+Use the same Git pathspecs in the workflow and the claim command. This step-gate fragment selects source, tests, and a dependency lock file:
 
 ```yaml
 - uses: dblock/already-tested@v0.4.0
@@ -147,8 +145,8 @@ already-tested claim \
   --environment '<actual OS, CPU, and toolchain versions>'
 ```
 
-Replace the lock file with your project's actual dependency input and include configuration, generated inputs, and other files that affect the result. Add the normal `skip != 'true'` conditions from the [step guide](github-actions.md#complete-workflow). File filters work with named, glob, and blanket scopes; a blanket claim must use the same file selection as its gate.
+Replace the lock file with your actual dependency files, and include configuration, generated inputs, and anything else that affects the result. Add the usual `skip != 'true'` conditions from the [step guide](github-actions.md#complete-workflow). Filters work with named, glob, and blanket scopes; the claim must use the same selection as its gate.
 
-Selection rules are Git pathspecs, not check globs. Patterns are trimmed using ECMAScript whitespace, duplicate patterns are removed, and the result is sorted by UTF-16 code units. Order and duplicate entries do not matter, but equivalent-looking policy strings remain distinct hash inputs. Attribute-based pathspecs and selections matching no tracked files are errors.
+These are Git pathspecs, not check globs. Patterns are trimmed of ECMAScript whitespace, stripped of duplicates, and sorted by UTF-16 code units, so order and duplicates don't matter. Patterns that look equivalent but are spelled differently still hash differently. Attribute-based pathspecs and selections matching no tracked files are errors.
 
-The executing workflow is always included, even if the filters exclude it. Selected symlinks, submodules, and invalid UTF-8 paths are rejected. Committed changes outside the selection need not invalidate a filtered claim, but the CLI still requires a clean tracked working tree before creating it. Never exclude relevant inputs merely to keep a claim valid.
+The executing workflow is always included, even if the filters exclude it. Selected symlinks, submodules, and invalid UTF-8 paths are rejected. Committed changes outside the selection don't invalidate a filtered claim, but the CLI still requires a clean tracked working tree to create one. Never exclude relevant inputs just to keep a claim valid.

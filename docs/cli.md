@@ -2,11 +2,11 @@
 
 [Documentation](README.md) | [Agent Instructions](agents.md)
 
-The CLI generates claims after you have run tests and verifies claims against committed files; it never runs the command you supply. Ordinary use requires Git 2.29+, not Cargo, Rust, or Node/npm.
+The CLI generates claims after you run tests and verifies claims against committed files. It never runs the command you supply. It needs Git 2.29+, not Cargo, Rust, or Node/npm.
 
 ## Installation
 
-Use the same version for the CLI and workflow Action. When changing the installation version, update both the download URL and installer argument.
+Use the same version for the CLI and the workflow Action. To change the version, update both the download URL and the installer argument.
 
 ### macOS and Linux
 
@@ -30,7 +30,7 @@ already-tested --version
 already-tested agent-instructions show
 ```
 
-The installer selects Linux, macOS, or Windows on x86_64/ARM64 and verifies the archive checksum and executable version before replacing an install. PATH changes above affect the current shell; add the directory to your shell profile for future sessions. Archive checksums detect corruption, not an untrusted release publisher.
+The installer picks the Linux, macOS, or Windows build for x86_64 or ARM64, and verifies the archive checksum and executable version before replacing an install. The checksum detects corruption, not an untrusted release publisher. The `PATH` changes above last for the current shell; add the directory to your shell profile to keep it.
 
 ### Custom Installation Directory
 
@@ -41,9 +41,9 @@ export PATH="$HOME/tools/already-tested:$PATH"
 already-tested agent-instructions show
 ```
 
-On Windows, pass `-BinDir "$HOME\tools\already-tested"` to the downloaded installer. The default directory is `~/.local/bin`. POSIX installers accept `--print-target`; Windows accepts `-PrintTarget` to inspect native target selection.
+On Windows, pass `-BinDir "$HOME\tools\already-tested"` to the downloaded installer. The default directory is `~/.local/bin`. To see which native target would be installed, pass `--print-target`, or `-PrintTarget` on Windows.
 
-For mirrors or archive tests, `ALREADY_TESTED_DOWNLOAD_BASE_URL` accepts an HTTPS directory or `file://` URL containing the archive and checksum. Other schemes are rejected; an empty override uses the default release URL. POSIX also accepts `ALREADY_TESTED_VERSION` and `ALREADY_TESTED_BIN_DIR`. See [binary distribution](../DESIGN.md#binary-distribution) for platform targets.
+For mirrors or archive tests, set `ALREADY_TESTED_DOWNLOAD_BASE_URL` to an HTTPS directory or `file://` URL containing the archive and checksum. Other schemes are rejected, and an empty value uses the default release URL. The POSIX installer also reads `ALREADY_TESTED_VERSION` and `ALREADY_TESTED_BIN_DIR`. See [binary distribution](../DESIGN.md#binary-distribution) for platform targets.
 
 ## Agent Instructions
 
@@ -54,26 +54,24 @@ already-tested agent-instructions update --path docs/local-ci.md
 already-tested agent-instructions update --force
 ```
 
-`show` prints the consumer guidance bundled with the installed CLI version, offline and without Git or a repository. Read it before creating claims, and keep project-specific check mappings and environment policies in your own `AGENTS.md` or `.github/copilot-instructions.md`.
+`show` prints the guide bundled with the installed CLI, offline and without Git or a repository. Read it before creating claims.
 
-`update` detects `.github/copilot-instructions.md` at the Git working tree root. If present, it writes `.github/instructions/already-tested.instructions.md` and updates a marked reference in the Copilot file, leaving `AGENTS.md` untouched. Otherwise it writes `.already-tested/agent-instructions.md` and updates `AGENTS.md`, creating it if needed. Handwritten content is preserved; nothing is staged.
-
-`--path` overrides the guide's repository-relative destination, not the detected entry point. Repeat the override on upgrades. Copilot `.instructions.md` files include `applyTo: "**"` front matter. Repeating unchanged updates is a no-op; older unedited guides are replaced atomically. Local edits and unrecognized guides require deliberate `--force`, which never overrides handwritten policy. Symbolic links, targets that are not regular files, parent traversal, Git metadata, and either policy entry point as the guide destination are refused. See [adoption and upgrades](agents.md#adopt-in-a-project).
+`update` writes that guide into the project and adds a reference to it in `.github/copilot-instructions.md`, or in `AGENTS.md` when there is none. `--path` changes where the guide goes, and `--force` replaces a locally edited guide. See [adoption and upgrades](agents.md#adopt-in-a-project).
 
 ## CI Selection
 
-`claim`, `verify`, and `ci` accept `--ci auto` (the default) or `--ci github-actions`. GitHub Actions is currently the only supported system, so automatic selection resolves to GitHub Actions both in CI and locally. Remotes, workflow filenames, and repository contents are not detection signals.
+`claim`, `verify`, and `ci` accept `--ci auto` (the default) or `--ci github-actions`. GitHub Actions is the only supported system, so `auto` always selects it, in CI and locally. It does not look at remotes, workflow filenames, or repository contents.
 
 ```sh
 already-tested claim --ci github-actions --workflow .github/workflows/test.yml --check test-linux
 already-tested verify --ci auto --workflow .github/workflows/test.yml --check test-linux < claim.md
 ```
 
-Only generate claims after running the named complete checks in their required environments. CI selection controls workflow validation and adapter routing, not the v1 claim/hash format.
+The CI system controls workflow validation and which adapter runs, not the v1 claim or hash format.
 
 ### Rust API
 
-The shared API uses the same policy through `Options.ci`, which defaults to `Ci::Auto`:
+The Rust library selects the CI system with `Options.ci`, which defaults to `Ci::Auto`:
 
 ```rust
 use already_tested::{Ci, Options, create_claim};
@@ -83,7 +81,7 @@ options.ci = Ci::GitHubActions;
 let claim = create_claim(&options)?;
 ```
 
-`Ci::Auto.resolve()` returns `Ci::GitHubActions`. The existing claim and verification functions apply this policy without fetching data or running tests.
+`Ci::Auto.resolve()` resolves to `Ci::GitHubActions`. The claim and verification functions never fetch data or run tests.
 
 ## Create a Claim
 
@@ -100,11 +98,11 @@ already-tested claim \
   --environment '<actual OS, CPU, and toolchain versions>'
 ```
 
-Adapt the paths to include every intended input and the command/environment to your actual run. The tracked working tree must be clean. The claim hashes committed HEAD source and workflow; untracked and ignored files are excluded.
+Adapt the paths to your inputs, and the command and environment to your actual run. The tracked working tree must be clean. The claim hashes the source and workflow committed at HEAD; untracked and ignored files are excluded.
 
 <img src="../assets/screenshots/claim.png" alt="An expanded claim in a pull-request description, listing Ran, Environment, Workflow, Check, Commit, Signature, and Content SHA-256." width="600">
 
-Copy the entire expandable output into the PR description, not into a comment or a source file. Display metadata is explanatory only: it is not hashed and cannot substitute for actually running the checks. Environment versions are not compared; record actual versions even when a [project-approved difference](agents.md#environment-matching) allows them to differ from CI. The hidden canonical comment must remain unmodified. See the [claim protocol](../DESIGN.md#cli-and-claim-format) for its exact representation.
+Copy the entire expandable output into the PR description, not into a comment or a file. Keep its hidden canonical comment unchanged; see the [claim protocol](../DESIGN.md#cli-and-claim-format) for its format. The displayed command and environment are not hashed or compared. Record the versions you actually used, even when a [project-approved difference](agents.md#environment-matching) lets them differ from CI.
 
 ## Options
 
@@ -128,9 +126,9 @@ already-tested claim --workflow <path> [--check <name-or-glob>] [options]
 | `--help` | Usage; no repository needed |
 | `--version` | Package version; must be used alone; no repository needed |
 
-Quote globs to prevent shell expansion. Explicit CLI `--check ''` is invalid; only omission defaults to `*`. The Action also defaults an empty input to `*`.
+Quote globs to prevent shell expansion. `--check ''` is invalid; only omitting it defaults to `*`. The Action, unlike the CLI, treats an empty `check` as `*`.
 
-Metadata must be nonempty, single-line, and NUL-free. Summary HTML is escaped and inline code safely handles backticks. Success exits zero; invalid options or repository state exit one on stderr without emitting a claim.
+Metadata must be nonempty, single-line, and free of NUL characters. Summary HTML is escaped, and backticks are safe in inline code. On success the command exits zero. Invalid options or repository state exit one with an error on stderr and no claim.
 
 ## Prune Payloads
 
@@ -152,11 +150,11 @@ already-tested claim \
   --raw
 ```
 
-The first command includes a custom disclosure label; the second emits only the hidden canonical comment. Prefer the normal disclosure so reviewers can see what the agent says it ran.
+The first command sets a custom disclosure label; the second prints only the hidden canonical comment. Prefer the normal disclosure, so reviewers can see what the agent says it ran.
 
 ## Verify a Claim
 
-Verify a generated claim or an entire PR description before publishing it. The command reads UTF-8 text from standard input by default, or from `--body-file`:
+Verify a claim or an entire PR description before publishing it. The command reads UTF-8 text from standard input, or from `--body-file`:
 
 ```sh
 already-tested claim \
@@ -174,11 +172,11 @@ already-tested verify \
   --json
 ```
 
-Only generate the first claim after actually running every covered test environment. Keep `claim.md` temporary and do not commit it. The verifier accepts both the complete disclosure and a raw canonical comment, including claims embedded in other description text.
+Generate the `test-*` claim only after running every covered test environment. Don't commit `claim.md`. The verifier accepts a full disclosure or a raw canonical comment, alone or inside other description text.
 
-`--workflow`, `--check`, and repeated `--files` have the same meanings as the gate. Omitted `--check` defaults to `*`; quote globs. File paths passed to `--body-file` are relative to the current directory, while workflow and selection paths remain repository-relative. Claim-only display options, `--raw`, `--sign`, and `--no-sign` are not accepted by `verify`.
+`--workflow`, `--check`, and repeated `--files` mean the same as in the gate, and an omitted `--check` defaults to `*`. `--body-file` is relative to the current directory; workflow and file paths are repository-relative. `verify` does not accept `--summary`, `--command`, `--environment`, `--raw`, `--sign`, or `--no-sign`.
 
-The verifier checks committed HEAD source and workflow, even when the working tree or index has changes. It never changes tracked files or the caller's index, runs tests, fetches Git objects, reads a PR from GitHub, or edits its description. A local match does not cover uncommitted changes or guarantee a match against GitHub's [queued merge content or executing workflow revision](github-actions.md#events-and-checkout).
+The verifier checks the source and workflow committed at HEAD, ignoring changes in the working tree or index. It never changes files or the index, runs tests, fetches Git objects, or reads or edits a PR on GitHub. A local match doesn't cover uncommitted changes, and doesn't guarantee a match against GitHub's [queued merge or executing workflow](github-actions.md#events-and-checkout).
 
 ### Exit Codes
 
@@ -188,11 +186,11 @@ The verifier checks committed HEAD source and workflow, even when the working tr
 | `1` | No matching claim | Check the gate and selection; retest and regenerate stale claims |
 | `2` | Invalid arguments, unreadable input, invalid repository/policy, or verification error | Fix the error; never treat it as a match |
 
-These exit codes apply only to `verify`; claim generation and the Action retain their existing exit behavior. Workflow, scope, file selection, and repository validation still run when no supported claim is present. Input must be valid UTF-8 and no larger than 1 MiB.
+These exit codes apply only to `verify`. It validates the workflow, scope, file selection, and repository even when the input has no claim. Input must be valid UTF-8 of at most 1 MiB.
 
 ### JSON Reports
 
-`--json` writes one JSON object to stdout for a match, no match, or error, without human-readable diagnostics mixed into the stream. Verdicts include the requested workflow/check and the actual matched scope:
+`--json` writes one JSON object to stdout for a match, no match, or error, with no other output mixed in. Verdicts include the requested workflow and check, and the matched scope:
 
 ```json
 {"skip":true,"reason":"matched","message":"A canonical claim covers this gate and committed content.","workflow":".github/workflows/test.yml","check":"test-linux","matched_check":"test-*"}
@@ -206,12 +204,12 @@ These exit codes apply only to `verify`; claim generation and the Action retain 
 | `no_matching_claim` | No canonical claim covers the gate with matching committed files, file selection, and workflow |
 | `error` | Input or verification failed; `message` contains the error |
 
-`skip` is false and `matched_check` is null for no match or an error. `payload` is null unless a payload claim matched; `verify` never downloads it. Error reports need not include workflow/check fields because argument parsing may have failed. Without `--json`, verdicts go to stdout and errors go to stderr.
+For no match or an error, `skip` is false and `matched_check` is null. `payload` is null unless a payload claim matched; `verify` never downloads it. Errors may lack workflow and check fields, because argument parsing may have failed. Without `--json`, verdicts go to stdout and errors to stderr.
 
-A non-match cannot identify which file changed or distinguish a content change from a changed selection policy. Claims contain a combined digest, not a file manifest, so the verifier does not guess. Display metadata is not evidence that tests ran.
+Claims contain one combined digest, not a list of files, so a non-match can't say which file changed, or whether the content or the file selection differs.
 
 ## CI Adapters
 
-`already-tested ci` publishes a skip decision through the selected CI system. It accepts `--ci`, `--workflow`, `--check`, repeated `--files`, and `--body-file`; claim display options and `--json` are not supported.
+`already-tested ci` publishes a skip decision through the selected CI system. It accepts `--ci`, `--workflow`, `--check`, repeated `--files`, and `--body-file`, but not claim display options or `--json`.
 
-For GitHub Actions, the event supplies source, description, and executing workflow; omitted check/file options use the Action inputs. An explicit workflow must match the executing workflow. `already-tested action` remains a fixed GitHub Actions entry point for compatibility with existing binary releases and wrappers.
+On GitHub Actions, the event supplies the source, description, and executing workflow, and omitted check and file options come from the Action inputs. An explicit `--workflow` must be the executing workflow. `already-tested action` remains as a fixed GitHub Actions entry point for existing binary releases and wrappers.

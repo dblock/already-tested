@@ -13,6 +13,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ### Changed
 
+- [#44](https://github.com/dblock/already-tested/pull/44): Simplify the documentation and fix a broken link, a wrong return type, and incomplete interface lists - [@dblock](https://github.com/dblock).
 - [#38](https://github.com/dblock/already-tested/pull/38): `Verification::Matched` has a `payload` field, `visit_matching_claims` passes the payload digest to its callback, `Options` has a `payload` field, and `verify --json` reports `payload` and the `matched_payload` reason - [@dblock](https://github.com/dblock).
 
 ## [0.4.0] - 2026-11-30

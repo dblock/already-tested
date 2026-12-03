@@ -1,14 +1,12 @@
 # Documentation
 
-`already-tested` lets agents publish trusted local test-run claims in pull-request descriptions. GitHub Actions skips matching work against the same committed files and executing workflow. Claims are not evidence that tests ran; keep CI enabled on your default branch.
-
-Read [Use Agent Test Run Claims to Skip CI](https://code.dblock.org/2026/11/12/use-agent-test-run-claims-to-skip-ci.html) for the motivation, setup, and measured CI savings.
+These guides cover `already-tested` in detail. For what it does and why claims are not evidence, see the [README](../README.md). For the motivation and measured CI savings, read [Use Agent Test Run Claims to Skip CI](https://code.dblock.org/2026/11/12/use-agent-test-run-claims-to-skip-ci.html).
 
 ## Getting Started
 
-Start with the [README quick start](../README.md#installation) to add a workflow gate, then copy the [agent setup](../README.md#usage) into your project's `AGENTS.md` or `.github/copilot-instructions.md`. The agent installs the CLI, reads its bundled guidance, and inspects your CI workflows; you do not need to run those commands yourself.
+Add a workflow gate from the [README quick start](../README.md#installation), then copy the [agent setup](../README.md#usage) into your project's `AGENTS.md` or `.github/copilot-instructions.md`. The agent installs the CLI and does the rest.
 
-Choose how much work to skip and adapt the complete examples:
+Then choose how much work to skip and adapt a complete example:
 
 | Guide | What You Will Build |
 | --- | --- |
