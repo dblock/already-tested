@@ -14,6 +14,7 @@ use std::process::{Command, Stdio};
 
 mod check;
 mod ci;
+pub mod payload;
 pub mod signature;
 
 pub use ci::Ci;
@@ -55,6 +56,8 @@ pub struct Options {
     pub files: Vec<String>,
     pub r#ref: String,
     pub workflow_ref: Option<String>,
+    /// Payload digest, `sha256:<hex>`, recorded by [`create_claim`].
+    pub payload: Option<String>,
 }
 
 impl Options {
@@ -71,6 +74,7 @@ impl Options {
             files: Vec::new(),
             r#ref: "HEAD".into(),
             workflow_ref: None,
+            payload: None,
         }
     }
 }
@@ -213,6 +217,8 @@ struct Claim<'a> {
     workflow: &'a str,
     check: &'a str,
     hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payload: Option<&'a str>,
 }
 
 struct Snapshot {
@@ -335,7 +341,7 @@ fn snapshot(options: &Options) -> Result<Snapshot> {
 }
 
 impl Snapshot {
-    fn claim(&self, workflow: &str, check: &str) -> Result<String> {
+    fn claim(&self, workflow: &str, check: &str, payload: Option<&str>) -> Result<String> {
         let Self {
             patterns,
             entries,
@@ -389,6 +395,7 @@ impl Snapshot {
             workflow,
             check,
             hash: format!("sha256:{digest}"),
+            payload,
         };
         Ok(format!("{PREFIX}{} -->", serde_json::to_string(&claim)?))
     }
@@ -412,7 +419,16 @@ pub fn create_claim(options: &Options) -> Result<String> {
     options.r#ref = "HEAD".into();
     options.workflow_ref = None;
     validate_identity(&options)?;
-    snapshot(&options)?.claim(&options.workflow, &options.check)
+    if let Some(payload) = &options.payload
+        && !payload::valid(payload)
+    {
+        return fail("The payload digest must be sha256: followed by 64 lowercase hex digits.");
+    }
+    snapshot(&options)?.claim(
+        &options.workflow,
+        &options.check,
+        options.payload.as_deref(),
+    )
 }
 
 /// Missing/unknown claims return false without reading Git. Operational failures
@@ -427,7 +443,12 @@ pub fn verify_claim(body: Option<&str>, options: &Options) -> Result<bool> {
 /// Whether a canonical claim covers the requested gate and committed content.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verification {
-    Matched { check: String },
+    /// `payload` is the digest of the file a payload claim transports; such a
+    /// claim does not skip the gate.
+    Matched {
+        check: String,
+        payload: Option<String>,
+    },
     NoMatch,
 }
 
@@ -442,34 +463,34 @@ pub fn verify_claim_details(body: Option<&str>, options: &Options) -> Result<Ver
 /// Verify local committed inputs, validating the policy and repository even when
 /// the supplied text has no supported claim. Does not require a clean checkout.
 pub fn verify_committed_claim(body: &str, options: &Options) -> Result<Verification> {
-    let mut matched = None;
-    visit_matching_claims(body, options, |check, _| {
-        matched = Some(check.to_owned());
+    let mut matched = Verification::NoMatch;
+    visit_matching_claims(body, options, |check, payload, _| {
+        matched = Verification::Matched {
+            check: check.to_owned(),
+            payload: payload.map(str::to_owned),
+        };
         Ok(true)
     })?;
-    Ok(
-        matched.map_or(Verification::NoMatch, |check| Verification::Matched {
-            check,
-        }),
-    )
+    Ok(matched)
 }
 
 /// Visit each canonical claim in `body` that covers the gate and committed
-/// content, exact gate first, until `visit` returns true. `visit` receives the
-/// matched scope and the exact canonical claim text, for example to find its
-/// [`signature`]. Validates the policy and repository even without claims.
+/// content, an exact gate claim without a payload first, until `visit` returns
+/// true. `visit` receives the matched scope, the payload digest, and the exact
+/// canonical claim text, for example to find its [`signature`]. Validates the
+/// policy and repository even without claims.
 pub fn visit_matching_claims(
     body: &str,
     options: &Options,
-    mut visit: impl FnMut(&str, &str) -> Result<bool>,
+    mut visit: impl FnMut(&str, Option<&str>, &str) -> Result<bool>,
 ) -> Result<()> {
     let gate = validate_identity(options)?;
     let snapshot = snapshot(options)?;
-    let exact = snapshot.claim(&options.workflow, &options.check)?;
-    if body.contains(&exact) && visit(&options.check, &exact)? {
+    let exact = snapshot.claim(&options.workflow, &options.check, None)?;
+    if body.contains(&exact) && visit(&options.check, None, &exact)? {
         return Ok(());
     }
-    let mut seen = std::collections::HashSet::from([options.check.clone()]);
+    let mut seen = std::collections::HashSet::from([(options.check.clone(), None)]);
     for (offset, _) in body.match_indices(PREFIX) {
         let part = &body[offset + PREFIX.len()..];
         let mut values = serde_json::Deserializer::from_str(part).into_iter::<serde_json::Value>();
@@ -484,7 +505,15 @@ pub fn visit_matching_claims(
         let Some(check) = value["check"].as_str() else {
             continue;
         };
-        if !seen.insert(check.to_owned()) {
+        // An unrecognized payload never matches, so the gate runs normally.
+        let payload = match value.get("payload") {
+            None => None,
+            Some(payload) => match payload.as_str().filter(|p| payload::valid(p)) {
+                Some(payload) => Some(payload.to_owned()),
+                None => continue,
+            },
+        };
+        if !seen.insert((check.to_owned(), payload.clone())) {
             continue;
         }
         if seen.len() > 32 {
@@ -496,8 +525,8 @@ pub fn visit_matching_claims(
         if !scope.covers(&gate)? {
             continue;
         }
-        let claim = snapshot.claim(&options.workflow, check)?;
-        if body.contains(&claim) && visit(check, &claim)? {
+        let claim = snapshot.claim(&options.workflow, check, payload.as_deref())?;
+        if body.contains(&claim) && visit(check, payload.as_deref(), &claim)? {
             return Ok(());
         }
     }

@@ -121,6 +121,7 @@ already-tested claim --workflow <path> [--check <name-or-glob>] [options]
 | `--summary <text>` | Expandable label; default `<check> - passed`, or `All workflow checks - passed` for `*` |
 | `--command <text>` | Command already validated; recorded, never executed |
 | `--environment <text>` | Environment actually validated; recorded, not compared or inferred |
+| `--payload <path>` | Push a file of at most 1 MiB as a Git blob to `refs/already-tested/<sha256>` on the push remote and record its digest; such a claim does not skip; see [Claim Payloads](payloads.md) |
 | `--raw` | Canonical comment only, followed by its signature when signed; incompatible with summary, command, and environment metadata |
 | `--sign`, `--no-sign` | Sign or do not sign, overriding `already-tested.sign` and `commit.gpgsign`; see [Signed Claims](signed-claims.md) |
 | `--help` | Usage; no repository needed |
@@ -195,11 +196,12 @@ These exit codes apply only to `verify`; claim generation and the Action retain 
 | Reason | Meaning |
 | --- | --- |
 | `matched` | Verification succeeded; `matched_check` identifies the canonical claim's scope |
+| `matched_payload` | A claim with a payload matched; `skip` is false, `payload` is its digest, and the exit code is `0` |
 | `missing_claim` | No supported claim marker was found in the supplied text |
 | `no_matching_claim` | No canonical claim covers the gate with matching committed files, file selection, and workflow |
 | `error` | Input or verification failed; `message` contains the error |
 
-`skip` is false and `matched_check` is null for no match or an error. Error reports need not include workflow/check fields because argument parsing may have failed. Without `--json`, verdicts go to stdout and errors go to stderr.
+`skip` is false and `matched_check` is null for no match or an error. `payload` is null unless a payload claim matched; `verify` never downloads it. Error reports need not include workflow/check fields because argument parsing may have failed. Without `--json`, verdicts go to stdout and errors go to stderr.
 
 A non-match cannot identify which file changed or distinguish a content change from a changed selection policy. Claims contain a combined digest, not a file manifest, so the verifier does not guess. Display metadata is not evidence that tests ran.
 

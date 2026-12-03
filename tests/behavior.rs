@@ -794,7 +794,7 @@ fn ci_defaults_to_github_and_preserves_the_action_compatibility_entry_point() {
     ] {
         let (result, output) = repo.github(&args, serde_json::json!(repo.claim()), &head, &[]);
         assert!(result.status.success(), "{args:?}");
-        assert_eq!(output, "skip=true\nsignature=none\n", "{args:?}");
+        assert_eq!(output, "skip=true\nsignature=none\npayload=\n", "{args:?}");
     }
 }
 
@@ -824,7 +824,7 @@ fn github_ci_accepts_shared_options_without_overriding_the_executing_workflow() 
         &[("INPUT_FILES", Some("missing"))],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     for extra in [
         vec!["--workflow", ".github/workflows/other.yml"],
         vec!["--check", ""],
@@ -834,7 +834,7 @@ fn github_ci_accepts_shared_options_without_overriding_the_executing_workflow() 
         args.extend(extra);
         let (result, output) = repo.github(&args, serde_json::json!(repo.claim()), &head, &[]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     }
 }
 
@@ -1449,19 +1449,19 @@ fn library_cli_and_action_complete_source_and_description_edit_round_trip() {
     assert!(verify_claim(Some(&body), &repo.options()).unwrap());
     let (result, output) = repo.action(body.clone().into(), &source, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     let (result, output) = repo.action("Tests passed".into(), &source, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     repo.write("src/add.rs", "changed committed source");
     let changed = repo.commit();
     let (result, output) = repo.action(body.into(), &changed, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     let fresh = repo.claim();
     let (result, output) = repo.action(fresh.into(), &changed, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
 }
 
 #[test]
@@ -1491,8 +1491,8 @@ fn action_verifies_queued_merge_content_not_pr_head_or_checkout() {
         let status = repo.git(&["status", "--porcelain"]);
         let summary = repo.path().join(".git/summary");
         for (body, expected) in [
-            (claim, "skip=false\nsignature=none\n"),
-            (merged_claim, "skip=true\nsignature=none\n"),
+            (claim, "skip=false\nsignature=none\npayload=\n"),
+            (merged_claim, "skip=true\nsignature=none\npayload=\n"),
         ] {
             repo.write(".git/summary", "");
             let (result, output) = repo.action(
@@ -1542,7 +1542,7 @@ fn action_reuses_claims_for_equivalent_merge_content_and_unselected_base_changes
             &[("GITHUB_SHA", Some(&merged)), ("INPUT_FILES", Some(files))],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=true\nsignature=none\n");
+        assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     }
 }
 
@@ -1570,13 +1570,16 @@ fn blanket_claim_defaults_round_trip_without_inferring_blanket_from_named_claims
     ] {
         let (result, output) = repo.action(claim.into(), &source, &[("INPUT_CHECK", check)]);
         assert!(result.status.success());
-        assert_eq!(output, format!("skip={expected}\nsignature=none\n"));
+        assert_eq!(
+            output,
+            format!("skip={expected}\nsignature=none\npayload=\n")
+        );
     }
     repo.write("src/add.rs", "changed source");
     let changed = repo.commit();
     let (result, output) = repo.action(body.into(), &changed, &[("INPUT_CHECK", None)]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
 }
 
 #[test]
@@ -1641,7 +1644,7 @@ fn glob_claims_keep_canonical_hash_binding_and_never_union_partial_claims() {
     let source = repo.git(&["rev-parse", "HEAD"]);
     let (result, output) = repo.action(claim.into(), &source, &[("INPUT_CHECK", Some("test-l*"))]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
 }
 
 #[test]
@@ -1658,7 +1661,8 @@ fn verification_checks_later_scopes_and_refreshes_content_between_calls() {
     assert_eq!(
         verify_claim_details(Some(&body), &gate).unwrap(),
         Verification::Matched {
-            check: "test-*".into()
+            check: "test-*".into(),
+            payload: None,
         }
     );
     repo.write("src/add.rs", "changed again");
@@ -1687,7 +1691,7 @@ fn check_glob_resource_limits_request_normal_ci() {
     let source = repo.git(&["rev-parse", "HEAD"]);
     let (result, output) = repo.action(body.into(), &source, &[("INPUT_CHECK", None)]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     assert!(
         String::from_utf8(result.stdout)
             .unwrap()
@@ -1708,7 +1712,7 @@ fn blanket_claim_binds_workflow_and_filters_and_never_skips_pushes() {
     ];
     let (result, output) = repo.action(claim.clone().into(), &source, &extra);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     for overrides in [
         vec![("INPUT_FILES", Some(""))],
         vec![("GITHUB_EVENT_NAME", Some("push"))],
@@ -1721,13 +1725,13 @@ fn blanket_claim_binds_workflow_and_filters_and_never_skips_pushes() {
         inputs.extend(overrides);
         let (result, output) = repo.action(claim.clone().into(), &source, &inputs);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     }
     repo.write(WORKFLOW, "name: Changed workflow\n");
     repo.commit();
     let (result, output) = repo.action(claim.into(), &source, &extra);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
 }
 
 #[test]
@@ -1743,7 +1747,7 @@ fn action_binds_filters_identity_and_actual_executing_workflow_not_checkout() {
         &[("INPUT_FILES", Some("\r\n\u{feff} src/**\u{feff}\r\n\n"))],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     for extra in [
         vec![],
         vec![
@@ -1753,7 +1757,7 @@ fn action_binds_filters_identity_and_actual_executing_workflow_not_checkout() {
     ] {
         let (result, output) = repo.action(claim.clone().into(), &source, &extra);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     }
     repo.write(
         "README.md",
@@ -1769,12 +1773,12 @@ fn action_binds_filters_identity_and_actual_executing_workflow_not_checkout() {
         ],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     repo.write(WORKFLOW, "name: Workflow changed on base\n");
     repo.commit();
     let (result, output) = repo.action(claim.into(), &source, &[("INPUT_FILES", Some("src/**"))]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
 }
 
 #[test]
@@ -1803,7 +1807,7 @@ fn action_summaries_report_exact_glob_and_blanket_matches_without_copying_metada
             &[("GITHUB_STEP_SUMMARY", Some(path)), ("INPUT_CHECK", gate)],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=true\nsignature=none\n");
+        assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
         let report = fs::read_to_string(&summary).unwrap();
         assert!(report.starts_with("Earlier step.\n\n### Already Tested\n"));
         assert!(report.contains("Matching local claim; gated work may be skipped."));
@@ -1863,7 +1867,7 @@ fn action_summaries_explain_fallbacks_without_guessing_why_a_claim_is_stale() {
         let (result, output) =
             repo.action(body.into(), &source, &[("GITHUB_STEP_SUMMARY", Some(path))]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
         let report = fs::read_to_string(&summary).unwrap();
         assert!(report.contains("Run CI normally."));
         assert!(
@@ -1894,7 +1898,7 @@ fn action_summaries_explain_fallbacks_without_guessing_why_a_claim_is_stale() {
             &[("GITHUB_STEP_SUMMARY", Some(path)), extra],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
         let report = fs::read_to_string(&summary).unwrap();
         assert!(report.contains("Run CI normally."));
         assert!(report.contains(expected), "{report}");
@@ -1912,7 +1916,7 @@ fn action_summaries_explain_fallbacks_without_guessing_why_a_claim_is_stale() {
         ],
     );
     assert!(result.status.success());
-    assert_eq!(output, "skip=false\nsignature=none\n");
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     let report = fs::read_to_string(&summary).unwrap();
     assert!(report.contains("Verification failed:"));
     assert!(report.contains("... `"));
@@ -1941,8 +1945,8 @@ fn summary_writes_append_and_never_change_the_action_decision_or_mask_output_err
         repo.path().join("missing/summary"),
     ] {
         for (body, expected) in [
-            (claim.as_str(), "skip=true\nsignature=none\n"),
-            ("No claim.", "skip=false\nsignature=none\n"),
+            (claim.as_str(), "skip=true\nsignature=none\npayload=\n"),
+            ("No claim.", "skip=false\nsignature=none\npayload=\n"),
         ] {
             let (result, output) = repo.action(
                 body.into(),
@@ -1960,7 +1964,7 @@ fn summary_writes_append_and_never_change_the_action_decision_or_mask_output_err
     }
     let (result, output) = repo.action(claim.clone().into(), &source, &[]);
     assert!(result.status.success());
-    assert_eq!(output, "skip=true\nsignature=none\n");
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
     assert!(result.stderr.is_empty());
     assert_eq!(fs::read_to_string(&summary).unwrap(), previous);
     let (result, _) = repo.action(
@@ -2002,7 +2006,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
             "{name}: {}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
         let log = String::from_utf8(result.stdout).unwrap();
         assert!(log.contains("Running CI normally."), "{name}: {log}");
         assert_eq!(log.lines().count(), 2);
@@ -2010,7 +2014,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
     for source in ["--help", &"0".repeat(40)] {
         let (result, output) = repo.action(claim.clone().into(), source, &[]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
         assert!(
             String::from_utf8(result.stdout)
                 .unwrap()
@@ -2027,7 +2031,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
             ],
         );
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
         assert!(
             !String::from_utf8(result.stdout)
                 .unwrap()
@@ -2041,7 +2045,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
     ] {
         let (result, output) = repo.action(value, &source, &[]);
         assert!(result.status.success());
-        assert_eq!(output, "skip=false\nsignature=none\n");
+        assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
     }
     for output_path in [None, Some(repo.path().to_str().unwrap()), Some(missing)] {
         // A missing file itself is appendable; a missing parent is not.
@@ -2075,7 +2079,7 @@ fn action_fails_safe_for_untrusted_events_and_operational_failures_but_output_er
     assert!(result.status.success());
     assert_eq!(
         fs::read_to_string(path).unwrap(),
-        "existing\nskip=true\nsignature=none\n"
+        "existing\nskip=true\nsignature=none\npayload=\n"
     );
 }
 
@@ -2257,7 +2261,10 @@ fn ssh_signed_claims_are_labeled_and_can_be_required() {
         serde_json::json!([{ "id": 1, "key": public }]),
     );
     let (skip, summary) = repo.signed_action(&body, "author", "CONTRIBUTOR", &github, &[]);
-    assert_eq!(skip, "skip=true\nsignature=verified\n", "{summary}");
+    assert_eq!(
+        skip, "skip=true\nsignature=verified\npayload=\n",
+        "{summary}"
+    );
     assert!(
         summary.contains(&format!(
             "| Signature | ✅ ` Signed by @author with SSH key {shown}. ` |"
@@ -2276,7 +2283,7 @@ fn ssh_signed_claims_are_labeled_and_can_be_required() {
     );
     let required = [("INPUT_REQUIRE_SIGNATURE", Some("true"))];
     let (skip, summary) = repo.signed_action(&body, "author", "CONTRIBUTOR", &github, &required);
-    assert_eq!(skip, "skip=false\nsignature=verified\n");
+    assert_eq!(skip, "skip=false\nsignature=verified\npayload=\n");
     assert!(summary.contains(
         "Signed claims are required. @author does not have write access to this repository."
     ));
@@ -2286,7 +2293,7 @@ fn ssh_signed_claims_are_labeled_and_can_be_required() {
     ));
     for association in ["OWNER", "MEMBER", "COLLABORATOR"] {
         let (skip, _) = repo.signed_action(&body, "author", association, &github, &required);
-        assert_eq!(skip, "skip=true\nsignature=verified\n");
+        assert_eq!(skip, "skip=true\nsignature=verified\npayload=\n");
     }
     // Another account's keys, a tampered signature, and lookup failures are unverified.
     let other = FakeGitHub::keys("other", serde_json::json!([]), serde_json::json!([]));
@@ -2329,11 +2336,14 @@ fn ssh_signed_claims_are_labeled_and_can_be_required() {
         ),
     ] {
         let (skip, summary) = repo.signed_action(body, author, "OWNER", github, &[]);
-        assert_eq!(skip, "skip=true\nsignature=unverified\n", "{summary}");
+        assert_eq!(
+            skip, "skip=true\nsignature=unverified\npayload=\n",
+            "{summary}"
+        );
         assert!(summary.contains("| Signature | ❌ ` "), "{summary}");
         assert!(summary.contains(reason), "{summary}");
         let (skip, summary) = repo.signed_action(body, author, "OWNER", github, &required);
-        assert_eq!(skip, "skip=false\nsignature=unverified\n");
+        assert_eq!(skip, "skip=false\nsignature=unverified\npayload=\n");
         assert!(
             summary.contains(
                 "Signed claims are required. The matching claim's signature is unverified."
@@ -2343,20 +2353,20 @@ fn ssh_signed_claims_are_labeled_and_can_be_required() {
     // Unsigned claims carry no label, fetch no keys, and cannot satisfy a requirement.
     let quiet = FakeGitHub::new(Vec::new());
     let (skip, summary) = repo.signed_action(&claim, "author", "OWNER", &quiet, &[]);
-    assert_eq!(skip, "skip=true\nsignature=none\n");
+    assert_eq!(skip, "skip=true\nsignature=none\npayload=\n");
     assert!(!summary.contains("| Signature |") && !summary.contains("::"));
     let (skip, summary) = repo.signed_action(&claim, "author", "OWNER", &quiet, &required);
-    assert_eq!(skip, "skip=false\nsignature=none\n");
+    assert_eq!(skip, "skip=false\nsignature=none\npayload=\n");
     assert!(summary.contains("Signed claims are required. The matching claim is not signed."));
     assert!(quiet.requests().is_empty());
     // A verified copy later in the description satisfies the requirement.
     let both = format!("{claim}\n{body}");
     let (skip, _) = repo.signed_action(&both, "author", "OWNER", &github, &required);
-    assert_eq!(skip, "skip=true\nsignature=verified\n");
+    assert_eq!(skip, "skip=true\nsignature=verified\npayload=\n");
     // A malformed attached signature is unverified, and invalid settings run CI.
     let malformed = format!("{claim}{SIGNATURE}{{\"format\":\"x509\"}} -->");
     let (skip, summary) = repo.signed_action(&malformed, "author", "OWNER", &github, &required);
-    assert_eq!(skip, "skip=false\nsignature=unverified\n");
+    assert_eq!(skip, "skip=false\nsignature=unverified\npayload=\n");
     assert!(
         summary.contains("Unverified: The signature is malformed."),
         "{summary}"
@@ -2368,7 +2378,7 @@ fn ssh_signed_claims_are_labeled_and_can_be_required() {
         &github,
         &[("INPUT_REQUIRE_SIGNATURE", Some("yes"))],
     );
-    assert_eq!(skip, "skip=false\nsignature=none\n");
+    assert_eq!(skip, "skip=false\nsignature=none\npayload=\n");
     assert!(
         summary.contains("require-signature must be true or false."),
         "{summary}"
@@ -2450,7 +2460,7 @@ fn claim_signing_follows_flags_then_already_tested_sign_then_commit_gpgsign() {
     let source = repo.git(&["rev-parse", "HEAD"]);
     let (result, written) = repo.github(&["ci", "--no-sign"], "".into(), &source, &[]);
     assert!(result.status.success(), "{result:?}");
-    assert_eq!(written, "skip=false\nsignature=none\n");
+    assert_eq!(written, "skip=false\nsignature=none\npayload=\n");
     assert!(
         stdout(&result).contains("--no-sign is not valid for ci."),
         "{result:?}"
@@ -2537,7 +2547,10 @@ fn openpgp_signed_claims_verify_against_paginated_github_gpg_keys() {
     ]);
     let required = [("INPUT_REQUIRE_SIGNATURE", Some("true"))];
     let (skip, summary) = repo.signed_action(&body, "author", "MEMBER", &github, &required);
-    assert_eq!(skip, "skip=true\nsignature=verified\n", "{summary}");
+    assert_eq!(
+        skip, "skip=true\nsignature=verified\npayload=\n",
+        "{summary}"
+    );
     assert!(
         summary.contains(&format!(
             "| Signature | ✅ ` Signed by @author with GPG key {key_id}. ` |"
@@ -2546,7 +2559,7 @@ fn openpgp_signed_claims_verify_against_paginated_github_gpg_keys() {
     );
     let cannot_sign = FakeGitHub::new(vec![route(1, &key(false)), ssh]);
     let (skip, summary) = repo.signed_action(&body, "author", "MEMBER", &cannot_sign, &required);
-    assert_eq!(skip, "skip=false\nsignature=unverified\n");
+    assert_eq!(skip, "skip=false\nsignature=unverified\npayload=\n");
     assert!(
         summary.contains("does not match this claim or any GPG signing key of @author."),
         "{summary}"
@@ -2629,7 +2642,10 @@ fn verification_needs_no_gpg_and_checks_subkeys_and_expiration() {
     };
     let current = github(serde_json::Value::Null, "2999-01-01T00:00:00Z".into());
     let (skip, summary) = repo.signed_action(&body, "author", "OWNER", &current, &path);
-    assert_eq!(skip, "skip=true\nsignature=verified\n", "{summary}");
+    assert_eq!(
+        skip, "skip=true\nsignature=verified\npayload=\n",
+        "{summary}"
+    );
     assert!(
         summary.contains(&format!(
             "| Signature | ✅ ` Signed by @author with GPG key {subkey}. ` |"
@@ -2648,4 +2664,387 @@ fn verification_needs_no_gpg_and_checks_subkeys_and_expiration() {
             "{summary}"
         );
     }
+}
+
+const PAYLOAD: &str = "tests::slow_one\ntests::slow_two\n";
+
+impl Repo {
+    /// Add a bare repository as `remote`, returning its path.
+    fn bare_remote(&self, remote: &str) -> tempfile::TempDir {
+        let bare = tempfile::tempdir().unwrap();
+        let output = Command::new("git")
+            .args(["init", "-q", "--bare"])
+            .arg(bare.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        self.git(&["remote", "add", remote, bare.path().to_str().unwrap()]);
+        bare
+    }
+
+    fn payload_claim(&self, payload: &str) -> String {
+        let mut options = self.options();
+        options.payload = Some(payload.to_owned());
+        create_claim(&options).unwrap()
+    }
+}
+
+fn bare_git(bare: &Path, args: &[&str]) -> Output {
+    Command::new("git")
+        .arg("--git-dir")
+        .arg(bare)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn payload_claims_push_a_blob_ref_and_match_only_their_digest() {
+    let repo = Repo::new();
+    let origin = repo.bare_remote("origin");
+    repo.write(".git/skip.txt", PAYLOAD);
+    let digest = already_tested::payload::digest(PAYLOAD.as_bytes());
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    let args = [
+        "claim",
+        "--workflow",
+        WORKFLOW,
+        "--check",
+        "unit",
+        "--payload",
+        ".git/skip.txt",
+        "--raw",
+    ];
+    let output = repo.cli(&args);
+    assert!(output.status.success(), "{output:?}");
+    let claim = stdout(&output).trim_end().to_owned();
+    assert_eq!(claim, repo.payload_claim(&digest));
+    assert!(
+        claim.ends_with(&format!("\",\"payload\":\"{digest}\"}} -->")),
+        "{claim}"
+    );
+    let stored = bare_git(
+        origin.path(),
+        &["cat-file", "-p", &format!("refs/already-tested/{hex}")],
+    );
+    assert!(stored.status.success(), "{stored:?}");
+    assert_eq!(stored.stdout, PAYLOAD.as_bytes());
+    // The ref is content-addressed, so claiming again succeeds without changes.
+    assert!(repo.cli(&args).status.success());
+    // Without a payload, the claim keeps its original bytes.
+    assert!(!repo.claim().contains("payload"));
+    assert_eq!(
+        verify_claim_details(Some(&claim), &repo.options()).unwrap(),
+        Verification::Matched {
+            check: "unit".into(),
+            payload: Some(digest.clone()),
+        }
+    );
+    // A full claim for the gate wins over a payload claim.
+    let both = format!("{claim}\n{}", repo.claim());
+    assert_eq!(
+        verify_claim_details(Some(&both), &repo.options()).unwrap(),
+        Verification::Matched {
+            check: "unit".into(),
+            payload: None,
+        }
+    );
+    // The digest is data: a signature, not the content hash, protects it.
+    let zeros = format!("sha256:{}", "0".repeat(64));
+    assert_eq!(
+        verify_claim_details(Some(&claim.replace(&digest, &zeros)), &repo.options()).unwrap(),
+        Verification::Matched {
+            check: "unit".into(),
+            payload: Some(zeros),
+        }
+    );
+    // Malformed and unknown payload digests never match.
+    let changed = claim.replace(hex, &"0".repeat(63));
+    let uppercase = claim.replace(hex, &hex.to_uppercase());
+    let other = claim.replace("\"payload\":\"sha256:", "\"payload\":\"sha512:");
+    let number = claim.replace(&format!("\"{digest}\""), "1");
+    for body in [changed, uppercase, other, number] {
+        assert_eq!(
+            verify_claim_details(Some(&body), &repo.options()).unwrap(),
+            Verification::NoMatch,
+            "{body}"
+        );
+    }
+    let output = repo.cli_input(
+        &[
+            "verify",
+            "--workflow",
+            WORKFLOW,
+            "--check",
+            "unit",
+            "--json",
+        ],
+        claim.as_bytes(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["skip"], false);
+    assert_eq!(json["reason"], "matched_payload");
+    assert_eq!(json["payload"], digest.as_str());
+    let output = repo.cli_input(
+        &["verify", "--workflow", WORKFLOW, "--check", "unit"],
+        claim.as_bytes(),
+    );
+    assert!(
+        stdout(&output).contains(&format!("Payload: {digest}")),
+        "{output:?}"
+    );
+    let output = repo.cli(&[
+        "claim",
+        "--workflow",
+        WORKFLOW,
+        "--check",
+        "unit",
+        "--payload",
+        ".git/skip.txt",
+    ]);
+    assert!(
+        stdout(&output).contains(&format!("- **Payload:** ` {digest} `")),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn payload_claims_push_to_the_branch_push_remote_and_report_errors() {
+    let repo = Repo::new();
+    repo.write(".git/skip.txt", PAYLOAD);
+    let hex = already_tested::payload::digest(PAYLOAD.as_bytes())
+        .strip_prefix("sha256:")
+        .unwrap()
+        .to_owned();
+    let claim = |path: &str| {
+        repo.cli(&[
+            "claim",
+            "--workflow",
+            WORKFLOW,
+            "--check",
+            "unit",
+            "--payload",
+            path,
+        ])
+    };
+    // Without a reachable remote, no claim is printed.
+    let output = claim(".git/skip.txt");
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Could not push the payload to origin:"),
+        "{output:?}"
+    );
+    let origin = repo.bare_remote("origin");
+    let fork = repo.bare_remote("fork");
+    repo.git(&["config", "branch.master.pushRemote", "fork"]);
+    assert!(claim(".git/skip.txt").status.success());
+    let reference = format!("refs/already-tested/{hex}");
+    assert!(
+        bare_git(fork.path(), &["cat-file", "-e", &reference])
+            .status
+            .success()
+    );
+    assert!(
+        !bare_git(origin.path(), &["cat-file", "-e", &reference])
+            .status
+            .success()
+    );
+    // Missing and too large payloads fail before pushing.
+    let output = claim(".git/missing.txt");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Cannot read payload .git/missing.txt:")
+    );
+    repo.write(".git/large.txt", vec![b'x'; 1024 * 1024 + 1]);
+    let output = claim(".git/large.txt");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("The payload exceeds the 1 MiB limit.")
+    );
+    // A dirty checkout fails before pushing.
+    repo.write("README.md", "# Changed\n");
+    repo.write(".git/other.txt", "other\n");
+    let output = claim(".git/other.txt");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Commit tracked changes"));
+    let other = already_tested::payload::digest(b"other\n");
+    let other = format!(
+        "refs/already-tested/{}",
+        other.strip_prefix("sha256:").unwrap()
+    );
+    assert!(
+        !bare_git(fork.path(), &["cat-file", "-e", &other])
+            .status
+            .success()
+    );
+    let output = repo.cli(&[
+        "verify",
+        "--workflow",
+        WORKFLOW,
+        "--payload",
+        ".git/skip.txt",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--payload is only valid for claim."),
+        "{output:?}"
+    );
+    let source = repo.git(&["rev-parse", "HEAD"]);
+    let (result, written) = repo.github(
+        &["ci", "--payload", ".git/skip.txt"],
+        "".into(),
+        &source,
+        &[],
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(written, "skip=false\nsignature=none\npayload=\n");
+    assert!(
+        stdout(&result).contains("--payload is not valid for ci."),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn the_action_fetches_payloads_from_the_head_repository() {
+    let repo = Repo::new();
+    let digest = already_tested::payload::digest(PAYLOAD.as_bytes());
+    let hex = digest.strip_prefix("sha256:").unwrap().to_owned();
+    let oid = String::from_utf8(repo.git_bytes(&["hash-object", "--stdin"], PAYLOAD.as_bytes()))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let claim = repo.payload_claim(&digest);
+    let source = repo.git(&["rev-parse", "HEAD"]);
+    let temp = repo.path().join(".git/runner-temp");
+    repo.write(".git/runner-temp/.keep", "");
+    let summary = repo.path().join(".git/summary");
+    let routes = |blob: &str| {
+        FakeGitHub::new(vec![
+            (
+                format!("/repos/contributor/project/git/ref/already-tested/{hex}"),
+                200,
+                serde_json::json!({ "object": { "type": "blob", "sha": oid } }).to_string(),
+            ),
+            (
+                format!("/repos/contributor/project/git/blobs/{oid}"),
+                200,
+                blob.to_owned(),
+            ),
+        ])
+    };
+    let run = |body: &str,
+               head: serde_json::Value,
+               github: &FakeGitHub,
+               extra: &[(&str, Option<&str>)]| {
+        repo.write(".git/summary", "");
+        let mut env = vec![
+            ("GITHUB_API_URL", Some(github.url.as_str())),
+            ("INPUT_TOKEN", Some("fixture-token")),
+            ("RUNNER_TEMP", Some(temp.to_str().unwrap())),
+            ("GITHUB_STEP_SUMMARY", Some(summary.to_str().unwrap())),
+        ];
+        env.extend_from_slice(extra);
+        let (result, output) = repo.github_event(
+            &["action"],
+            serde_json::json!({
+                "body": body,
+                "head": { "sha": source, "repo": head },
+                "user": { "login": "author" },
+                "author_association": "OWNER",
+            }),
+            &source,
+            &env,
+        );
+        assert!(result.status.success(), "{result:?}");
+        (
+            output,
+            format!(
+                "{}\n{}",
+                fs::read_to_string(&summary).unwrap(),
+                stdout(&result)
+            ),
+        )
+    };
+    let head = serde_json::json!({ "full_name": "contributor/project" });
+    let github = routes(PAYLOAD);
+    let (output, summary_text) = run(&claim, head.clone(), &github, &[]);
+    let path = temp.join(format!("already-tested-payload-{hex}"));
+    assert_eq!(
+        output,
+        format!("skip=false\nsignature=none\npayload={}\n", path.display()),
+        "{summary_text}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), PAYLOAD);
+    assert!(
+        summary_text.contains("**Run CI with the claim's payload.**"),
+        "{summary_text}"
+    );
+    assert!(
+        summary_text.contains(&format!("| Payload | ✅ ` {digest} ` |")),
+        "{summary_text}"
+    );
+    assert!(summary_text.contains("Matching claim with a payload; run CI with it."));
+    let requests = github.requests();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    assert!(
+        requests.iter().all(|r| r.contains("Bearer fixture-token")),
+        "{requests:?}"
+    );
+    // Fetch failures, tampered content, and a missing head repository run CI normally.
+    let failing = FakeGitHub::new(Vec::new());
+    let tampered = routes("tests::other\n");
+    for (head, github, reason) in [
+        (
+            head.clone(),
+            &failing,
+            "Could not fetch refs/already-tested/",
+        ),
+        (
+            head.clone(),
+            &tampered,
+            "The payload does not match the claim's digest.",
+        ),
+        (
+            serde_json::Value::Null,
+            &github,
+            "The PR head repository is missing.",
+        ),
+        (
+            serde_json::json!({ "full_name": "bad name" }),
+            &github,
+            "The PR head repository is missing or invalid.",
+        ),
+    ] {
+        let (output, summary_text) = run(&claim, head, github, &[]);
+        assert_eq!(
+            output, "skip=false\nsignature=none\npayload=\n",
+            "{summary_text}"
+        );
+        assert!(
+            summary_text.contains(&format!("| Payload | ❌ ` {reason}")),
+            "{summary_text}"
+        );
+        assert!(
+            summary_text.contains(&format!(
+                "::warning title=Already Tested::Could not fetch the claim's payload; running CI normally. {reason}"
+            )),
+            "{summary_text}"
+        );
+    }
+    // A full claim skips without fetching, and rejected claims fetch nothing.
+    let quiet = routes(PAYLOAD);
+    let (output, _) = run(
+        &format!("{claim}\n{}", repo.claim()),
+        head.clone(),
+        &quiet,
+        &[],
+    );
+    assert_eq!(output, "skip=true\nsignature=none\npayload=\n");
+    let required = [("INPUT_REQUIRE_SIGNATURE", Some("true"))];
+    let (output, summary_text) = run(&claim, head, &quiet, &required);
+    assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
+    assert!(
+        summary_text.contains("The matching claim is not signed."),
+        "{summary_text}"
+    );
+    assert!(quiet.requests().is_empty());
 }

@@ -84,6 +84,16 @@ To skip CI only for signed claims from authors with write access, set `require-s
 
 See [signed claims](docs/signed-claims.md) for key setup and labels.
 
+### Hand CI a Payload
+
+Starting with 0.5.0, a claim can hand CI a file instead of skipping it, such as a list of the slowest tests that already passed locally, while CI still runs everything else:
+
+```sh
+already-tested claim --workflow .github/workflows/test.yml --check test-linux --payload skip.txt
+```
+
+The CLI pushes the file as a Git blob next to the branch, and the claim records its digest. The Action checks the file against that digest and returns its path in the `payload` output; your workflow decides what it means. See [claim payloads](docs/payloads.md) for a complete example.
+
 ## Documentation
 
 [Detailed Guides and Examples](docs/README.md) | [Blog Post: Use Agent Test Run Claims to Skip CI](https://code.dblock.org/2026/11/12/use-agent-test-run-claims-to-skip-ci.html) | [Contributing](CONTRIBUTING.md) | [Changelog](CHANGELOG.md).

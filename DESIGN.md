@@ -25,6 +25,7 @@ Paths are repository-relative even when called from a subdirectory. Workflows mu
 | `--summary <text>` | Expandable label; default: `<check> - passed`, or `All workflow checks - passed` for `*` |
 | `--command <text>` | Command actually validated; recorded, never executed |
 | `--environment <text>` | Tested project's toolchain/OS; never inferred |
+| `--payload <path>` | Push a file as a blob and record its digest; see [Payloads](#payloads) |
 | `--raw` | Canonical comment only; incompatible with display metadata |
 | `--help` | Usage, also printed with no arguments |
 | `--version` | Package version; must be used alone |
@@ -41,7 +42,7 @@ The canonical representation is byte-compatible with JavaScript v1:
 
 Verification searches for the exact expected canonical string among any description text. If a candidate claim has a different check scope, it must cover the gate's entire scope, and its canonical hash is recomputed using the claim's own pattern. Alternate JSON formatting, unknown versions, malformed claims, and changed hashes cannot match. Named-check v1 bytes and the hash algorithm are unchanged.
 
-`already-tested verify` reads a claim or description from standard input or `--body-file` and checks committed HEAD source and workflow. Input is UTF-8, capped at 1 MiB. It ignores dirty working-tree/index content and never fetches or edits PRs. Exit codes distinguish match (`0`), no match (`1`), and input/verification error (`2`). Optional JSON reports include `skip`, a reason/message, and the matched scope; verdicts also identify the requested workflow/check. Error JSON goes to stdout rather than mixing human diagnostics into the stream. See [local verification](docs/cli.md#verify-a-claim).
+`already-tested verify` reads a claim or description from standard input or `--body-file` and checks committed HEAD source and workflow. Input is UTF-8, capped at 1 MiB. It ignores dirty working-tree/index content and never fetches or edits PRs. Exit codes distinguish match (`0`), no match (`1`), and input/verification error (`2`). Optional JSON reports include `skip`, a reason/message, the matched scope, and any payload digest; verdicts also identify the requested workflow/check. Error JSON goes to stdout rather than mixing human diagnostics into the stream. See [local verification](docs/cli.md#verify-a-claim).
 
 The shared `verify_committed_claim` entry point validates the repository and policy even when no supported claim is supplied. Existing `verify_claim` and `verify_claim_details` retain their missing-claim fast path for CI. Both use the same canonical matching logic, committed snapshots, and resource limits. A non-match does not identify individual changed files or distinguish changed content from changed selection policy.
 
@@ -89,6 +90,21 @@ Only `pull_request` events can skip CI. Trigger on `opened`, `synchronize`, `reo
 Missing/stale/malformed claims, missing objects, unsupported inputs, installation/download failures, and other operational verification errors request normal CI. Failure to write `GITHUB_OUTPUT` fails the Action instead of pretending to deliver a decision. Matching claims skip conditioned steps or dependent jobs, never the enclosing workflow itself.
 
 `verify_claim_details` retains the canonical matching claim's scope; `verify_claim` preserves the Boolean interface. The Action appends an escaped, bounded report to `GITHUB_STEP_SUMMARY` after writing its decision to `GITHUB_OUTPUT`. Reports show the gate, matched scope, workflow, and source commit when verification completes, or a normal-CI fallback reason otherwise. They never treat display metadata as evidence or infer which downstream jobs actually skipped. Summary failures only warn; installer failures also produce a report without weakening the normal-CI fallback. See [job summaries](docs/github-actions.md#job-summaries).
+
+## Payloads
+
+A claim may carry `"payload":"sha256:<hex>"`, the digest of an opaque file of at most 1 MiB, such as tests to skip. The field follows `hash`, so claims without it keep their v1 bytes, and the signature covers it. Verifiers that predate payloads never match such a claim, because matching is exact, so they run CI normally. A payload claim never skips; the Action returns the file's path in its `payload` output, and the workflow decides what it means. A full claim for the gate wins over a payload claim.
+
+The CLI writes the file as a blob and pushes it to `refs/already-tested/<hex>` on the branch's push remote with the user's Git credentials. GitHub allows refs to point directly at blobs; they are not branches. The Action reads that ref from `pull_request.head.repo` through the REST API, because a fork's objects are not readable through the base repository, then fetches the raw blob, checks its size and digest, and writes it to `RUNNER_TEMP`. It fetches only for an accepted claim, after `require-signature`. The PR description never contains the file, and GitHub's undocumented attachment uploads are not used.
+
+Rules for future sources:
+
+1. The digest is the payload's identity. Its `sha256:` prefix leaves room for other algorithms, and an unknown or malformed digest never matches.
+2. The workflow, not the claim, decides where payloads may come from. Today the only source is the head repository ref; a later Action input, such as `payload-sources`, could allow more.
+3. A claim that must name a location adds a new optional field, such as `payload-location`. `payload` never changes meaning.
+4. Anything a verifier does not recognize, or cannot fetch and check, runs CI normally.
+
+Old payload refs accumulate in the head repository; nothing prunes them yet.
 
 ## Signed Claims
 

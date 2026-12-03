@@ -92,6 +92,10 @@ Maintainers may document narrow exceptions in the project's `AGENTS.md`. Define 
 For example, a maintainer may decide OS patch differences are acceptable for a particular check. This is a sample policy to review and adapt, not a built-in default or a claim that macOS patch releases always behave identically:
 
 ```markdown
+## Claim Payloads
+
+To hand CI a file instead of skipping it, such as the slowest tests to skip on one platform, follow [Claim Payloads](payloads.md). Never add a full claim for the same check, which would skip the gated work entirely.
+
 ## Local CI Environment Policy
 
 - Require the CI job's exact environment unless a check-specific exception below applies.

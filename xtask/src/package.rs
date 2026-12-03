@@ -353,45 +353,61 @@ fn installed_consumer(
             .env("GITHUB_STEP_SUMMARY", &summary)
             .env("GITHUB_OUTPUT", &output);
         for (check, body, expected) in [
-            (Some("unit"), claim.as_str(), "skip=true\nsignature=none\n"),
+            (
+                Some("unit"),
+                claim.as_str(),
+                "skip=true\nsignature=none\npayload=\n",
+            ),
             (
                 Some("unit"),
                 "Claim removed.",
-                "skip=false\nsignature=none\n",
+                "skip=false\nsignature=none\npayload=\n",
             ),
-            (None, blanket_claim.as_str(), "skip=true\nsignature=none\n"),
+            (
+                None,
+                blanket_claim.as_str(),
+                "skip=true\nsignature=none\npayload=\n",
+            ),
             (
                 Some(""),
                 blanket_claim.as_str(),
-                "skip=true\nsignature=none\n",
+                "skip=true\nsignature=none\npayload=\n",
             ),
             (
                 Some("*"),
                 blanket_claim.as_str(),
-                "skip=true\nsignature=none\n",
+                "skip=true\nsignature=none\npayload=\n",
             ),
-            (None, claim.as_str(), "skip=false\nsignature=none\n"),
+            (
+                None,
+                claim.as_str(),
+                "skip=false\nsignature=none\npayload=\n",
+            ),
             (
                 Some("unit"),
                 blanket_claim.as_str(),
-                "skip=true\nsignature=none\n",
+                "skip=true\nsignature=none\npayload=\n",
             ),
             (
                 Some("test-linux"),
                 scoped_claim.as_str(),
-                "skip=true\nsignature=none\n",
+                "skip=true\nsignature=none\npayload=\n",
             ),
             (
                 Some("test-l*"),
                 scoped_claim.as_str(),
-                "skip=true\nsignature=none\n",
+                "skip=true\nsignature=none\npayload=\n",
             ),
             (
                 Some("lint-*"),
                 scoped_claim.as_str(),
-                "skip=false\nsignature=none\n",
+                "skip=false\nsignature=none\npayload=\n",
             ),
-            (None, scoped_claim.as_str(), "skip=false\nsignature=none\n"),
+            (
+                None,
+                scoped_claim.as_str(),
+                "skip=false\nsignature=none\npayload=\n",
+            ),
         ] {
             if let Some(check) = check {
                 action.env("INPUT_CHECK", check);
@@ -416,7 +432,7 @@ fn installed_consumer(
                 .into());
             }
             let report = fs::read_to_string(&summary)?;
-            let expected = if expected == "skip=true\nsignature=none\n" {
+            let expected = if expected == "skip=true\nsignature=none\npayload=\n" {
                 "Matching local claim; gated work may be skipped."
             } else {
                 "Run CI normally."
@@ -437,7 +453,7 @@ fn installed_consumer(
             fs::write(&output, "")?;
             fs::write(&summary, "")?;
             if !action.output()?.status.success()
-                || fs::read_to_string(&output)? != "skip=false\nsignature=none\n"
+                || fs::read_to_string(&output)? != "skip=false\nsignature=none\npayload=\n"
             {
                 return Err("Missing release must fall back to normal CI".into());
             }
@@ -448,7 +464,7 @@ fn installed_consumer(
             fs::write(&output, "")?;
             let failed_summary = action.output()?;
             if !failed_summary.status.success()
-                || fs::read_to_string(&output)? != "skip=false\nsignature=none\n"
+                || fs::read_to_string(&output)? != "skip=false\nsignature=none\npayload=\n"
                 || !String::from_utf8_lossy(&failed_summary.stderr)
                     .contains("Could not write job summary")
             {

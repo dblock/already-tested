@@ -135,7 +135,7 @@ fn parse(part: &str) -> Option<Signature> {
     Some(Signature { format, bytes })
 }
 
-fn run(command: &mut Command, input: &[u8]) -> Result<Output> {
+pub(crate) fn run(command: &mut Command, input: &[u8]) -> Result<Output> {
     let program = command.get_program().to_string_lossy().into_owned();
     let mut child = command
         .stdin(Stdio::piped())
@@ -152,7 +152,7 @@ fn run(command: &mut Command, input: &[u8]) -> Result<Output> {
     })
 }
 
-fn last_error(output: &Output) -> String {
+pub(crate) fn last_error(output: &Output) -> String {
     let text = String::from_utf8_lossy(&output.stderr);
     let line = text
         .lines()
@@ -385,7 +385,7 @@ pub struct Verifier {
     keys: Option<std::result::Result<Keys, String>>,
 }
 
-fn quotable(value: &str) -> bool {
+pub(crate) fn quotable(value: &str) -> bool {
     !value.is_empty()
         && !value
             .chars()

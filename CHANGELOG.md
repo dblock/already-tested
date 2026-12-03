@@ -7,6 +7,11 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 ### Added
 
 - [#37](https://github.com/dblock/already-tested/pull/37): Add a screenshot of the job summary that runs CI normally on push events to the GitHub Actions docs - [@dblock](https://github.com/dblock).
+- [#38](https://github.com/dblock/already-tested/pull/38): Add claim payloads: `claim --payload <file>` pushes a file of at most 1 MiB as a Git blob to `refs/already-tested/<sha256>` and records its digest in the claim, and the Action fetches it from the PR head repository, checks its digest, and returns its path in a new `payload` output instead of skipping - [@dblock](https://github.com/dblock).
+
+### Changed
+
+- [#38](https://github.com/dblock/already-tested/pull/38): `Verification::Matched` has a `payload` field, `visit_matching_claims` passes the payload digest to its callback, `Options` has a `payload` field, and `verify --json` reports `payload` and the `matched_payload` reason - [@dblock](https://github.com/dblock).
 
 ## [0.4.0] - 2026-11-30
 
