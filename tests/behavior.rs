@@ -3167,3 +3167,198 @@ fn the_action_fetches_payloads_from_the_head_repository() {
     );
     assert!(quiet.requests().is_empty());
 }
+
+#[test]
+fn prune_validates_options_and_needs_no_github_without_payload_refs() {
+    let repo = Repo::new();
+    let _origin = repo.bare_remote("origin");
+    for (args, error) in [
+        (vec!["--bogus"], "Invalid prune option: --bogus"),
+        (
+            vec!["--dry-run", "--dry-run"],
+            "Invalid prune option: --dry-run",
+        ),
+        (vec!["--dry-run=yes"], "Invalid prune option: --dry-run=yes"),
+        (vec!["--remote"], "--remote requires a value."),
+        (
+            vec!["--payload-ref", "refs/heads/x", "--repository", "o/r"],
+            "The payload ref cannot be under refs/heads/ or refs/tags/.",
+        ),
+        (
+            vec!["--repository", "bad"],
+            "The repository must be owner/name.",
+        ),
+        (
+            vec![],
+            "Cannot infer the GitHub repository from origin; pass --repository.",
+        ),
+        (
+            vec!["--remote", "missing", "--repository", "o/r"],
+            "Could not list payload refs on missing:",
+        ),
+    ] {
+        let mut full = vec!["prune"];
+        full.extend(args.iter().copied());
+        let output = repo.cli(&full);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(error),
+            "{args:?}: {output:?}"
+        );
+    }
+    // GitHub remotes infer the repository, preferring upstream.
+    repo.git(&[
+        "remote",
+        "add",
+        "upstream",
+        "git@github.com:owner/project.git",
+    ]);
+    let output = repo.cli(&["prune", "--remote=origin", "--dry-run"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        "No payload refs under refs/already-tested on origin.\n"
+    );
+    assert_eq!(
+        already_tested::payload::github_repository(repo.path(), "upstream").as_deref(),
+        Some("owner/project")
+    );
+    repo.git(&[
+        "remote",
+        "set-url",
+        "upstream",
+        "https://github.com/owner/other",
+    ]);
+    assert_eq!(
+        already_tested::payload::github_repository(repo.path(), "upstream").as_deref(),
+        Some("owner/other")
+    );
+    let body = format!(
+        "text\n{}\n{}\n<!-- already-tested:v1 {{\"payload\":\"sha256:bad\"}} -->",
+        repo.payload_claim(&already_tested::payload::digest(b"one")),
+        repo.claim()
+    );
+    assert_eq!(
+        already_tested::payload::claimed(&body),
+        vec![already_tested::payload::digest(b"one")]
+    );
+}
+
+#[test]
+#[cfg(unix)]
+#[cfg_attr(
+    dylint_lib = "general",
+    allow(
+        non_thread_safe_call_in_test,
+        reason = "The fake gh lives in this test's own temporary directory."
+    )
+)]
+fn prune_deletes_payload_refs_no_open_pull_request_claims() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Repo::new();
+    let origin = repo.bare_remote("origin");
+    let push = |content: &str, prefix: &str| {
+        repo.write(".git/payload.txt", content);
+        let output = repo.cli(&[
+            "claim",
+            "--workflow",
+            WORKFLOW,
+            "--payload",
+            ".git/payload.txt",
+            "--payload-ref",
+            prefix,
+        ]);
+        assert!(output.status.success(), "{output:?}");
+        let digest = already_tested::payload::digest(content.as_bytes());
+        format!("{prefix}/{}", digest.strip_prefix("sha256:").unwrap())
+    };
+    let kept = push("kept\n", "refs/already-tested");
+    let stale = push("stale\n", "refs/already-tested");
+    let other = push("other\n", "refs/ci/payloads");
+    let exists = |name: &str| {
+        bare_git(origin.path(), &["cat-file", "-e", name])
+            .status
+            .success()
+    };
+    // A fake gh lists open pull requests; it records its arguments.
+    let bin = tempfile::tempdir().unwrap();
+    let gh = bin.path().join("gh");
+    fs::write(
+        &gh,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_GH_ARGS\"\ncat \"$FAKE_GH_OUTPUT\"\nexit \"${FAKE_GH_STATUS:-0}\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let args_file = repo.path().join(".git/gh-args");
+    let output_file = repo.path().join(".git/gh-output");
+    let claim = repo.payload_claim(&already_tested::payload::digest(b"kept\n"));
+    let lines = [
+        serde_json::json!([7, format!("Body\n{claim}")]).to_string(),
+        serde_json::json!([9, claim]).to_string(),
+        serde_json::json!([8, ""]).to_string(),
+    ];
+    let prune = |args: &[&str], status: &str| {
+        let mut full = vec!["prune", "--repository", "owner/project"];
+        full.extend_from_slice(args);
+        Command::new(env!("CARGO_BIN_EXE_already-tested"))
+            .args(&full)
+            .current_dir(repo.path())
+            .env("PATH", &path)
+            .env("FAKE_GH_ARGS", &args_file)
+            .env("FAKE_GH_OUTPUT", &output_file)
+            .env("FAKE_GH_STATUS", status)
+            .output()
+            .unwrap()
+    };
+    // gh failures and invalid output delete nothing.
+    repo.write(".git/gh-output", "");
+    let output = prune(&[], "1");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("Could not list open pull requests in owner/project:"),
+        "{output:?}"
+    );
+    repo.write(".git/gh-output", "not json\n");
+    let output = prune(&[], "0");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("gh returned an invalid pull request"),
+        "{output:?}"
+    );
+    assert!(exists(&kept) && exists(&stale) && exists(&other));
+    repo.write(".git/gh-output", format!("{}\n", lines.join("\n")));
+    let output = prune(&["--dry-run"], "0");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "Kept {kept} (#7, #9).\nWould delete {stale}.\nWould delete 1 payload ref from origin; kept 1.\n"
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(&args_file).unwrap(),
+        "api\n--paginate\nrepos/owner/project/pulls?state=open&per_page=100\n--jq\n.[] | [.number, (.body // \"\")] | @json\n"
+    );
+    assert!(exists(&stale));
+    let output = prune(&[], "0");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "Kept {kept} (#7, #9).\nDeleted {stale}.\nDeleted 1 payload ref from origin; kept 1.\n"
+        )
+    );
+    assert!(exists(&kept) && !exists(&stale) && exists(&other));
+    // Another prefix is pruned only when selected.
+    let output = prune(&["--payload-ref", "refs/ci/payloads/"], "0");
+    assert_eq!(
+        stdout(&output),
+        format!("Deleted {other}.\nDeleted 1 payload ref from origin; kept 0.\n")
+    );
+    assert!(exists(&kept) && !exists(&other));
+}

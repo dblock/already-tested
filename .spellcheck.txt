@@ -43,6 +43,7 @@ determinization
 dylint
 excalc
 explainer
+gh
 globset
 io
 js

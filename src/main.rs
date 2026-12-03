@@ -16,6 +16,7 @@ mod instructions;
 const HELP: &str = "Usage: already-tested claim --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--payload <path> [--payload-ref <prefix>]] [--sign | --no-sign]
        already-tested verify --workflow <path> [--ci <system>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>] [--json]
        already-tested ci [--ci <system>] [--workflow <path>] [--check <identifier>] [--files <pattern> ...] [--body-file <path>]
+       already-tested prune [--remote <name>] [--payload-ref <prefix>] [--repository <owner/name>] [--dry-run]
        already-tested agent-instructions show
        already-tested agent-instructions update [--path <path>] [--force]
 
@@ -32,6 +33,9 @@ Options:
   --environment <text>   Environment actually validated; recorded, never inferred
   --payload <path>      Push a file of at most 1 MiB as a Git blob to the push remote and record its digest
   --payload-ref <prefix> Push the payload under <prefix>/<sha256> instead of refs/already-tested
+  --remote <name>       Remote to prune payload refs from (default: the push remote; prune only)
+  --repository <owner/name> Repository whose open PRs keep payloads (default: upstream, else the remote; prune only)
+  --dry-run             List the payload refs that prune would delete without deleting them (prune only)
   --raw                 Print only the canonical hidden claim, without display metadata
   --sign                Sign the claim with Git's commit-signing key and format
   --no-sign             Do not sign, overriding already-tested.sign and commit.gpgsign
@@ -729,6 +733,9 @@ fn run(args: &[String]) -> Result<u8> {
         }
         return Ok(0);
     }
+    if args.first().is_some_and(|arg| arg == "prune") {
+        return prune(&args[1..]);
+    }
     if args == ["action"] {
         action(&HashMap::new(), Vec::new())?;
         return Ok(0);
@@ -861,6 +868,73 @@ fn claim(values: &HashMap<String, String>, files: Vec<String>) -> Result<u8> {
         payload::publish(&cwd, &bytes, &payload::push_remote(&cwd)?, &prefix)?;
     }
     println!("{output}");
+    Ok(0)
+}
+
+/// Parse `prune` options and delete payload refs no open PR claims.
+fn prune(args: &[String]) -> Result<u8> {
+    let mut values: HashMap<&str, String> = HashMap::new();
+    let mut dry_run = false;
+    let mut options = args.iter().map(String::as_str);
+    while let Some(option) = options.next() {
+        let (name, inline) = option
+            .split_once('=')
+            .map_or((option, None), |(name, value)| (name, Some(value)));
+        match name {
+            "--dry-run" if inline.is_none() && !dry_run => dry_run = true,
+            "--remote" | "--payload-ref" | "--repository" if !values.contains_key(&name[2..]) => {
+                let value = match inline {
+                    Some(value) => value,
+                    None => options
+                        .next()
+                        .filter(|value| !value.starts_with('-'))
+                        .ok_or_else(|| format!("{name} requires a value."))?,
+                };
+                values.insert(&name[2..], value.to_owned());
+            }
+            _ => return Err(format!("Invalid prune option: {option}").into()),
+        }
+    }
+    let cwd = env::current_dir()?;
+    let remote = match values.remove("remote") {
+        Some(remote) => remote,
+        None => payload::push_remote(&cwd)?,
+    };
+    let prefix = payload::prefix(
+        values
+            .get("payload-ref")
+            .map_or(payload::DEFAULT_REF, String::as_str),
+    )?;
+    let repository = match values.remove("repository") {
+        Some(repository) => repository,
+        None => payload::github_repository(&cwd, "upstream")
+            .or_else(|| payload::github_repository(&cwd, &remote))
+            .ok_or_else(|| {
+                format!("Cannot infer the GitHub repository from {remote}; pass --repository.")
+            })?,
+    };
+    let pruned = payload::prune(&cwd, &remote, &prefix, &repository, dry_run)?;
+    for (name, numbers) in &pruned.kept {
+        let numbers: Vec<String> = numbers.iter().map(|number| format!("#{number}")).collect();
+        println!("Kept {name} ({}).", numbers.join(", "));
+    }
+    for name in &pruned.deleted {
+        println!(
+            "{} {name}.",
+            if dry_run { "Would delete" } else { "Deleted" }
+        );
+    }
+    let count = |n: usize| format!("{n} payload ref{}", if n == 1 { "" } else { "s" });
+    if pruned.kept.is_empty() && pruned.deleted.is_empty() {
+        println!("No payload refs under {prefix} on {remote}.");
+    } else {
+        println!(
+            "{} {} from {remote}; kept {}.",
+            if dry_run { "Would delete" } else { "Deleted" },
+            count(pruned.deleted.len()),
+            pruned.kept.len()
+        );
+    }
     Ok(0)
 }
 

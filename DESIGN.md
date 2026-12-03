@@ -106,7 +106,7 @@ Rules for future sources:
 3. A claim that must name a location adds a new optional field, such as `payload-location`. `payload` never changes meaning.
 4. Anything a verifier does not recognize, or cannot fetch and check, runs CI normally.
 
-Old payload refs accumulate in the head repository; nothing prunes them yet.
+`already-tested prune` deletes payload refs nobody needs. Only someone who can push to the head repository can delete its refs, and the base repository's Action token cannot write to a fork, so pruning is a CLI command that uses the contributor's Git credentials. It lists `<prefix>/*` on the push remote with `git ls-remote`, reads every open PR description in the base repository with `gh api --paginate`, and keeps a ref when a claim in any open PR carries its digest, whoever opened the PR, because the digest is the payload's identity. It deletes the rest in one `git push --delete` per 100 refs. If `gh` or the listing fails, it deletes nothing, because an incomplete keep set would delete live payloads. Deleting too much is safe by rule 4: a missing payload only runs CI normally. The repository defaults to the `upstream` remote's GitHub repository, else the pruned remote's.
 
 ## Signed Claims
 
