@@ -94,6 +94,10 @@ already-tested claim --workflow .github/workflows/test.yml --check test-linux --
 
 The CLI pushes the file as a Git blob next to the branch, and the claim records its digest. The Action checks the file against that digest and returns its path in the `payload` output. Your workflow decides what it means. See [claim payloads](docs/payloads.md) for a complete example and for `already-tested prune`, which deletes payloads that no open PR needs.
 
+### This Repository
+
+This repository's own PRs use both kinds of claims. Agents run the checks on a Mac and claim `lint` and `dylint` in full, plus `package-aarch64-apple-darwin` when they run it, so CI skips those jobs. They claim `test-macos-latest` with a payload listing the slowest tenth of tests, so the macOS Test job runs only the rest. Ubuntu and Windows tests, which a Mac can't claim, run in full. See [Local CI Claims](CONTRIBUTING.md#local-ci-claims) and the [Test workflow](.github/workflows/test.yml).
+
 ## Documentation
 
 [Detailed Guides and Examples](docs/README.md) | [Blog Post: Use Agent Test Run Claims to Skip CI](https://code.dblock.org/2026/11/12/use-agent-test-run-claims-to-skip-ci.html) | [Contributing](CONTRIBUTING.md) | [Changelog](CHANGELOG.md).

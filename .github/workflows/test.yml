@@ -50,4 +50,16 @@ jobs:
           shared-key: test-${{ matrix.entry.os }}
       - name: Run Tests
         if: steps.local.outputs.skip != 'true'
-        run: cargo test --locked --workspace --all-targets
+        shell: bash
+        env:
+          PAYLOAD: ${{ steps.local.outputs.payload }}
+        run: |
+          args=()
+          if [ -n "$PAYLOAD" ]; then
+            while IFS= read -r name; do
+              [ -z "$name" ] || args+=("--skip=$name")
+            done < "$PAYLOAD"
+            args+=(--exact)
+            printf 'Skipping %s tests that the payload claim lists.\n' "$(grep -c . "$PAYLOAD")"
+          fi
+          cargo test --locked --workspace --all-targets -- "${args[@]}"
