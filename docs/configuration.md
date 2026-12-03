@@ -122,7 +122,7 @@ Paste the complete output into the PR description. Both test jobs skip; lint sti
 Use the same Git pathspecs in the workflow and the claim command. This step-gate fragment selects source, tests, and a dependency lock file:
 
 ```yaml
-- uses: dblock/already-tested@v0.4.0
+- uses: dblock/already-tested@v0.5.0
   id: tested
   with:
     check: test-linux

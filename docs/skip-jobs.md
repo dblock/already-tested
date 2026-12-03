@@ -74,7 +74,7 @@ Use the same [agent setup](../README.md#usage) in your project's `AGENTS.md` or 
 ```markdown
 ## Local CI Claims
 
-- Install `already-tested` using https://github.com/dblock/already-tested/blob/v0.4.0/docs/cli.md#installation.
+- Install `already-tested` using https://github.com/dblock/already-tested/blob/v0.5.0/docs/cli.md#installation.
 - Run `already-tested agent-instructions show` and follow its guidance before generating or updating claims.
 ```
 

@@ -30,7 +30,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: dblock/already-tested@v0.4.0
+      - uses: dblock/already-tested@v0.5.0
         id: tested
         with:
           check: test-linux
@@ -50,7 +50,7 @@ Add this to your project's `AGENTS.md` or `.github/copilot-instructions.md`:
 ```markdown
 ## Local CI Claims
 
-- Install `already-tested` using https://github.com/dblock/already-tested/blob/v0.4.0/docs/cli.md#installation.
+- Install `already-tested` using https://github.com/dblock/already-tested/blob/v0.5.0/docs/cli.md#installation.
 - Run `already-tested agent-instructions show` and follow its guidance before generating or updating claims.
 ```
 
@@ -75,7 +75,7 @@ Starting with 0.4.0, claims are signed like Git commits. With `commit.gpgsign` (
 To skip CI only for signed claims from authors with write access, set `require-signature`:
 
 ```yaml
-      - uses: dblock/already-tested@v0.4.0
+      - uses: dblock/already-tested@v0.5.0
         id: tested
         with:
           check: test-linux

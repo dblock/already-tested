@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Check Local Claim
-        uses: dblock/already-tested@v0.4.0
+        uses: dblock/already-tested@v0.5.0
         id: tested
         with:
           check: test-linux
@@ -89,7 +89,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: dblock/already-tested@v0.4.0
+      - uses: dblock/already-tested@v0.5.0
         id: tested
         with:
           check: ${{ matrix.entry.check }}

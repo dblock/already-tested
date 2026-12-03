@@ -11,7 +11,7 @@ Use the same version for the CLI and the workflow Action. To change the version,
 ### macOS and Linux
 
 ```sh
-curl -fsSL https://github.com/dblock/already-tested/releases/download/v0.4.0/install.sh | sh -s -- --version v0.4.0
+curl -fsSL https://github.com/dblock/already-tested/releases/download/v0.5.0/install.sh | sh -s -- --version v0.5.0
 export PATH="$HOME/.local/bin:$PATH"
 already-tested --version
 already-tested agent-instructions show
@@ -23,8 +23,8 @@ Run in PowerShell:
 
 ```powershell
 $installer = "$env:TEMP\already-tested-install.ps1"
-Invoke-WebRequest https://github.com/dblock/already-tested/releases/download/v0.4.0/install.ps1 -OutFile $installer
-& $installer -Version v0.4.0
+Invoke-WebRequest https://github.com/dblock/already-tested/releases/download/v0.5.0/install.ps1 -OutFile $installer
+& $installer -Version v0.5.0
 $env:PATH = "$HOME\.local\bin;$env:PATH"
 already-tested --version
 already-tested agent-instructions show
@@ -35,8 +35,8 @@ The installer picks the Linux, macOS, or Windows build for x86_64 or ARM64, and 
 ### Custom Installation Directory
 
 ```sh
-curl -fsSL https://github.com/dblock/already-tested/releases/download/v0.4.0/install.sh |
-  sh -s -- --version v0.4.0 --bin-dir "$HOME/tools/already-tested"
+curl -fsSL https://github.com/dblock/already-tested/releases/download/v0.5.0/install.sh |
+  sh -s -- --version v0.5.0 --bin-dir "$HOME/tools/already-tested"
 export PATH="$HOME/tools/already-tested:$PATH"
 already-tested agent-instructions show
 ```
