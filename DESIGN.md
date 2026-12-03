@@ -26,6 +26,7 @@ Paths are repository-relative even when called from a subdirectory. Workflows mu
 | `--command <text>` | Command actually validated; recorded, never executed |
 | `--environment <text>` | Tested project's toolchain/OS; never inferred |
 | `--payload <path>` | Push a file as a blob and record its digest; see [Payloads](#payloads) |
+| `--payload-ref <prefix>` | Ref prefix for `--payload`; defaults to `refs/already-tested` |
 | `--raw` | Canonical comment only; incompatible with display metadata |
 | `--help` | Usage, also printed with no arguments |
 | `--version` | Package version; must be used alone |
@@ -72,6 +73,7 @@ The composite Action invokes a platform-selected native binary. No separate CLI 
 | `check` input | Named check or glob; omitted or empty defaults to `*`; a claim must cover its entire scope |
 | `files` input | Optional newline-separated Git pathspecs; must match CLI `--files` |
 | `require-signature` input | `true` requires a Verified claim from an author with write access |
+| `payload-ref` input | Ref prefix of payloads in the PR head repository; defaults to `refs/already-tested` |
 | `token` input | Reads the PR author's public signing keys; defaults to `github.token` |
 | `version` input | Binary release; defaults to the Action's version |
 | `skip` output | String `true` for a matching claim; otherwise `false` |
@@ -95,7 +97,7 @@ Missing/stale/malformed claims, missing objects, unsupported inputs, installatio
 
 A claim may carry `"payload":"sha256:<hex>"`, the digest of an opaque file of at most 1 MiB, such as tests to skip. The field follows `hash`, so claims without it keep their v1 bytes, and the signature covers it. Verifiers that predate payloads never match such a claim, because matching is exact, so they run CI normally. A payload claim never skips; the Action returns the file's path in its `payload` output, and the workflow decides what it means. A full claim for the gate wins over a payload claim.
 
-The CLI writes the file as a blob and pushes it to `refs/already-tested/<hex>` on the branch's push remote with the user's Git credentials. GitHub allows refs to point directly at blobs; they are not branches. The Action reads that ref from `pull_request.head.repo` through the REST API, because a fork's objects are not readable through the base repository, then fetches the raw blob, checks its size and digest, and writes it to `RUNNER_TEMP`. It fetches only for an accepted claim, after `require-signature`. The PR description never contains the file, and GitHub's undocumented attachment uploads are not used.
+The CLI writes the file as a blob and pushes it to `<prefix>/<hex>` on the branch's push remote with the user's Git credentials. The prefix defaults to `refs/already-tested`; `--payload-ref` and the Action's `payload-ref` input change it, so the CLI and the workflow agree on it and the claim never records it. A prefix must start with `refs/` and stay out of `refs/heads/` and `refs/tags/`, where a blob would look like a broken branch or tag, and is limited to URL-safe ref characters because the Action puts it in an API path. GitHub allows refs to point directly at blobs; they are not branches. The Action reads that ref from `pull_request.head.repo` through the REST API, because a fork's objects are not readable through the base repository, then fetches the raw blob, checks its size and digest, and writes it to `RUNNER_TEMP`. It fetches only for an accepted claim, after `require-signature`. The PR description never contains the file, and GitHub's undocumented attachment uploads are not used.
 
 Rules for future sources:
 

@@ -2,7 +2,8 @@
 //!
 //! A claim records only the file's digest, which its signature covers. The
 //! file itself is a Git blob in the pull request's head repository, under
-//! `refs/already-tested/<hex>`, so the claim never names a location.
+//! `<prefix>/<hex>`, where the prefix defaults to [`DEFAULT_REF`] and the
+//! CLI and the workflow configure it, so the claim never names a location.
 
 use crate::signature::{last_error, quotable, run};
 use crate::{Error, Result, fail, git};
@@ -13,6 +14,39 @@ use std::process::Command;
 
 /// The largest payload, in bytes, that claims transport.
 pub const MAX_BYTES: usize = 1024 * 1024;
+
+/// The ref prefix that holds payloads unless configured otherwise.
+pub const DEFAULT_REF: &str = "refs/already-tested";
+
+/// Validate a payload ref prefix, ignoring trailing slashes. It must start
+/// with `refs/`, must not be under `refs/heads/` or `refs/tags/`, and must be
+/// a valid Git ref name made of ASCII letters, digits, `.`, `_`, `-`, and `/`.
+pub fn prefix(value: &str) -> Result<String> {
+    let value = value.trim_end_matches('/');
+    if !value.starts_with("refs/") {
+        return fail("The payload ref must start with refs/.");
+    }
+    if ["refs/heads", "refs/tags"]
+        .iter()
+        .any(|reserved| value == *reserved || value.starts_with(&format!("{reserved}/")))
+    {
+        return fail("The payload ref cannot be under refs/heads/ or refs/tags/.");
+    }
+    let valid = value
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-' | b'/'))
+        && value.split('/').all(|component| {
+            !component.is_empty()
+                && !component.starts_with('.')
+                && !component.ends_with('.')
+                && !component.ends_with(".lock")
+                && !component.contains("..")
+        });
+    if !valid {
+        return fail("The payload ref is not a valid Git ref name.");
+    }
+    Ok(value.to_owned())
+}
 
 /// The digest of `bytes`, `sha256:<hex>`.
 pub fn digest(bytes: &[u8]) -> String {
@@ -33,10 +67,11 @@ pub fn valid(value: &str) -> bool {
     })
 }
 
-/// The Git ref that holds the payload with `digest`.
-pub fn ref_name(digest: &str) -> Result<String> {
+/// The Git ref under `prefix` that holds the payload with `digest`.
+pub fn ref_name(prefix: &str, digest: &str) -> Result<String> {
+    let prefix = self::prefix(prefix)?;
     match digest.strip_prefix("sha256:").filter(|_| valid(digest)) {
-        Some(hex) => Ok(format!("refs/already-tested/{hex}")),
+        Some(hex) => Ok(format!("{prefix}/{hex}")),
         None => fail("The payload digest must be sha256: followed by 64 lowercase hex digits."),
     }
 }
@@ -88,26 +123,32 @@ pub fn push_remote(cwd: &Path) -> Result<String> {
     Ok(remote)
 }
 
-/// Store `bytes` as a blob and push it to `refs/already-tested/<hex>` on
-/// `remote`, returning its digest. Pushing an existing payload succeeds.
-pub fn publish(cwd: &Path, bytes: &[u8], remote: &str) -> Result<String> {
+/// Store `bytes` as a blob and push it to `<prefix>/<hex>` on `remote`,
+/// returning its digest. Pushing an existing payload succeeds.
+pub fn publish(cwd: &Path, bytes: &[u8], remote: &str, prefix: &str) -> Result<String> {
     if bytes.len() > MAX_BYTES {
         return fail("The payload exceeds the 1 MiB limit.");
     }
     let digest = digest(bytes);
     let oid = String::from_utf8(git(cwd, &["hash-object", "-w", "--stdin"], None, bytes)?)
         .map_err(|_| Error("Git returned an invalid object ID.".into()))?;
-    let refspec = format!("{}:{}", oid.trim(), ref_name(&digest)?);
+    let refspec = format!("{}:{}", oid.trim(), ref_name(prefix, &digest)?);
     git(cwd, &["push", "--quiet", "--", remote, &refspec], None, &[])
         .map_err(|error| Error(format!("Could not push the payload to {remote}: {error}")))?;
     Ok(digest)
 }
 
-/// Fetch the payload with `digest` from `refs/already-tested/<hex>` in the
-/// GitHub `repository` (`owner/name`), checking its size and digest.
-pub fn fetch(api: &str, token: Option<&str>, repository: &str, digest: &str) -> Result<Vec<u8>> {
+/// Fetch the payload with `digest` from `<prefix>/<hex>` in the GitHub
+/// `repository` (`owner/name`), checking its size and digest.
+pub fn fetch(
+    api: &str,
+    token: Option<&str>,
+    repository: &str,
+    prefix: &str,
+    digest: &str,
+) -> Result<Vec<u8>> {
     let api = api.trim_end_matches('/');
-    let reference = ref_name(digest)?;
+    let reference = ref_name(prefix, digest)?;
     if !Regex::new(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         .unwrap()
         .is_match(repository)

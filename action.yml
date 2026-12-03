@@ -13,6 +13,10 @@ inputs:
     description: Skip only for claims signed by the PR author, verified against their GitHub signing keys, when the author has write access. Unsigned or unverified claims run CI.
     default: 'false'
     required: false
+  payload-ref:
+    description: Ref prefix that holds claim payloads in the PR head repository, as <prefix>/<sha256>; it must start with refs/ and cannot be under refs/heads/ or refs/tags/. Omitted or empty defaults to refs/already-tested.
+    default: refs/already-tested
+    required: false
   token:
     description: Token used to read the PR author's public GitHub signing keys.
     default: ${{ github.token }}
@@ -40,6 +44,7 @@ runs:
       env:
         INPUT_CHECK: ${{ inputs.check }}
         INPUT_FILES: ${{ inputs.files }}
+        INPUT_PAYLOAD_REF: ${{ inputs.payload-ref }}
         INPUT_REQUIRE_SIGNATURE: ${{ inputs.require-signature }}
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_VERSION: ${{ inputs.version }}

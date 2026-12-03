@@ -8,6 +8,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 - [#37](https://github.com/dblock/already-tested/pull/37): Add a screenshot of the job summary that runs CI normally on push events to the GitHub Actions docs - [@dblock](https://github.com/dblock).
 - [#38](https://github.com/dblock/already-tested/pull/38): Add claim payloads: `claim --payload <file>` pushes a file of at most 1 MiB as a Git blob to `refs/already-tested/<sha256>` and records its digest in the claim, and the Action fetches it from the PR head repository, checks its digest, and returns its path in a new `payload` output instead of skipping - [@dblock](https://github.com/dblock).
+- [#39](https://github.com/dblock/already-tested/pull/39): Add `claim --payload-ref <prefix>` and the Action's `payload-ref` input to keep payloads under a ref prefix other than `refs/already-tested` - [@dblock](https://github.com/dblock).
 
 ### Changed
 
