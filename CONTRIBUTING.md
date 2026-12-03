@@ -52,6 +52,8 @@ Test check IDs are `test-ubuntu-latest`, `test-macos-latest`, and `test-windows-
 
 Don't use file filters: repository CI hashes all tracked files. Paste the default disclosures unmodified and adjacent, without blank lines or outer bullets, with the actual command and environment and the canonical claims hidden inline. Regenerate after tracked changes.
 
+Claim `test-macos-latest` with a payload rather than a full claim: run the complete suite with per-test times, list the slowest tenth, and pass that list as the payload, following [Skip the Slowest Tests](docs/payloads.md#skip-the-slowest-tests). Test then runs every other test on macOS. Don't also add a full claim for that check. Claim every other eligible check, such as `lint`, `dylint`, and `package-<target>`, in full, so PRs show both kinds.
+
 ## Pull Requests
 
 Read [Design](DESIGN.md) and [Agent Instructions](AGENTS.md). Keep the README quick start short and put detailed user examples in the [documentation](docs/README.md); DESIGN, CONTRIBUTING, and RELEASING stay at the repository root. Documentation checks validate nested pages and relative links, and release metadata updates Action and installer pins in README and `docs/`.

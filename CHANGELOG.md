@@ -4,6 +4,10 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Changed
+
+- [#42](https://github.com/dblock/already-tested/pull/42): This repository's Test workflow skips the slowest tests that a payload claim lists and runs the rest; agents claim `test-macos-latest` with that payload and other checks in full, as the README describes - [@dblock](https://github.com/dblock).
+
 ## [0.5.0] - 2026-12-03
 
 ### Added
