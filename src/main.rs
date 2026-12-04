@@ -167,10 +167,8 @@ fn require_signature() -> Result<bool> {
     }
 }
 
-fn action_verdict(
-    values: &HashMap<String, String>,
-    files: Vec<String>,
-) -> Result<Option<ActionReport>> {
+/// Rejects claim-generation options, which no CI adapter accepts.
+fn reject_claim_options(values: &HashMap<String, String>) -> Result<()> {
     for name in [
         "raw",
         "summary",
@@ -186,6 +184,34 @@ fn action_verdict(
             return Err(format!("--{name} is not valid for ci.").into());
         }
     }
+    Ok(())
+}
+
+/// Selects the check and files from `--check` and `--files`, or else the `INPUT_CHECK` and newline-separated `INPUT_FILES` inputs.
+fn ci_scope(values: &HashMap<String, String>, files: Vec<String>) -> (String, Vec<String>) {
+    let check = values.get("check").cloned().unwrap_or_else(|| {
+        let check = env::var("INPUT_CHECK").unwrap_or_default();
+        if check.is_empty() { "*".into() } else { check }
+    });
+    let files = if files.is_empty() {
+        env::var("INPUT_FILES")
+            .unwrap_or_default()
+            .split('\n')
+            .map(trim_js)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    } else {
+        files
+    };
+    (check, files)
+}
+
+fn action_verdict(
+    values: &HashMap<String, String>,
+    files: Vec<String>,
+) -> Result<Option<ActionReport>> {
+    reject_claim_options(values)?;
     if env::var("GITHUB_EVENT_NAME").as_deref() != Ok("pull_request") {
         return Ok(None);
     }
@@ -211,10 +237,7 @@ fn action_verdict(
     {
         return Err("--workflow does not match the executing GitHub Actions workflow.".into());
     }
-    let check = values.get("check").cloned().unwrap_or_else(|| {
-        let check = env::var("INPUT_CHECK").unwrap_or_default();
-        if check.is_empty() { "*".into() } else { check }
-    });
+    let (check, files) = ci_scope(values, files);
     let mut options = Options::new(
         env::var_os("GITHUB_WORKSPACE")
             .map(std::path::PathBuf::from)
@@ -225,17 +248,7 @@ fn action_verdict(
     options.ci = Ci::GitHubActions;
     options.r#ref = source;
     options.workflow_ref = Some(workflow_ref);
-    options.files = if files.is_empty() {
-        env::var("INPUT_FILES")
-            .unwrap_or_default()
-            .split('\n')
-            .map(trim_js)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect()
-    } else {
-        files
-    };
+    options.files = files;
     let body = if values.contains_key("body-file") {
         Some(claim_text(values)?)
     } else {
