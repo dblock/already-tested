@@ -3,6 +3,7 @@ CLI
 Changelog
 Clippy
 DFA
+DevOps
 Dylint
 Dylint's
 ElevenLabs
@@ -22,6 +23,7 @@ POSIX
 PRs
 PowerShell
 README
+Repos
 RustCrypto's
 SDK
 SHA

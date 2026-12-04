@@ -4,6 +4,10 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Added
+
+- [#20](https://github.com/dblock/already-tested/pull/20): Add Azure Repos and Azure Pipelines support with `--ci azure-pipelines`, verification of the queued merge commit, and an Azure Pipelines step template - [@dblock](https://github.com/dblock).
+
 ### Changed
 
 - [#42](https://github.com/dblock/already-tested/pull/42): This repository's Test workflow skips the slowest tests that a payload claim lists and runs the rest; agents claim `test-macos-latest` with that payload and other checks in full, as the README describes - [@dblock](https://github.com/dblock).
