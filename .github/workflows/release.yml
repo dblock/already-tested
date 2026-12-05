@@ -42,7 +42,7 @@ jobs:
       - name: Set Up Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
-          toolchain: 1.99.1
+          toolchain: 1.100.1
           components: clippy,rustfmt
           targets: x86_64-unknown-linux-musl
       - name: Cache Rust Dependencies

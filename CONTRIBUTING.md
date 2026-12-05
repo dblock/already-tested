@@ -2,7 +2,7 @@
 
 ## Setup and Validation
 
-Install Rust through rustup, and Git 2.29+. `rust-toolchain.toml` selects stable Rust 1.99.1 with formatting and Clippy. No Node/npm tooling is needed.
+Install Rust through rustup, and Git 2.29+. `rust-toolchain.toml` selects stable Rust 1.100.1 with formatting and Clippy. No Node/npm tooling is needed.
 
 ```sh
 cargo install --locked cargo-dylint dylint-link --version 6.4.0
