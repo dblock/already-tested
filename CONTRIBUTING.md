@@ -21,7 +21,7 @@ CI follows [excalc-rs](https://github.com/dblock/excalc-rs): separate Test, Cove
 
 Run tests and lint right before committing for every development push. For distribution, installer, public-interface, or packaging changes, also run `cargo xtask package`. Reuse results only while content and configuration are unchanged. Run focused tests with `cargo test <name>`.
 
-For coverage, install `cargo-llvm-cov` 0.9.2 and the toolchain's `llvm-tools-preview` component, then run `cargo llvm-cov --locked --workspace --all-targets --summary-only`. Inspect meaningful line and branch gaps; don't exclude real code or add trivial assertions to inflate coverage.
+For coverage, install `cargo-llvm-cov` 0.9.3 and the toolchain's `llvm-tools-preview` component, then run `cargo llvm-cov --locked --workspace --all-targets --summary-only`. Inspect meaningful line and branch gaps; don't exclude real code or add trivial assertions to inflate coverage.
 
 ## Benchmarks
 
