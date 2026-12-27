@@ -24,6 +24,7 @@ PowerShell
 README
 RustCrypto's
 SDK
+serde
 SHA
 SVG
 UTF
