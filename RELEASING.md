@@ -28,7 +28,7 @@ The workflow builds and validates all six native archives before publishing to t
 
 Merge the intended version and changelog notes to `master`. Verify the one-time setup, current registry state, and release rules. Only after explicit authorization, dispatch Release at that revision with `publish=true`. With `publish=false`, it only builds native artifacts, without publishing or tagging.
 
-Don't create the tag in advance: rust-crate-release dates the changelog and creates the release commit and tag. Before publishing to crates.io, it preserves and independently verifies the uploaded recovery archive, Git bundle, and source inputs. The Action is pinned to a full reviewed release commit.
+Don't create the tag in advance: rust-crate-release dates the changelog and creates the release commit and tag. Before publishing to crates.io, it preserves and independently verifies the uploaded recovery archive, Git bundle, and source inputs. The Action is pinned to a full reviewed release commit, and the `rust-crate-release` crate in `xtask/Cargo.toml` must be on the same version. Dependabot updates both in one pull request.
 
 Native artifacts stay outside the checkout, so next-development validation cannot replace them. After the crate release succeeds, `cargo xtask publish-native-assets` checks that the release tag differs from the native-build source only in `CHANGELOG.md`, verifies all six checksums, and uploads the retained archives and the installers from the tag. It rejects a missing, draft, or `prerelease` GitHub Release. Existing assets must match byte for byte; changed assets are never overwritten.
 

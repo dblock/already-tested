@@ -2,6 +2,7 @@ APIs
 CLI
 Changelog
 Clippy
+Dependabot
 DFA
 Dylint
 Dylint's
@@ -26,6 +27,7 @@ RustCrypto's
 SDK
 serde
 SHA
+SHAs
 SVG
 UTF
 Verifiers
