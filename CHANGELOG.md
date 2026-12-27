@@ -8,6 +8,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 - [#42](https://github.com/dblock/already-tested/pull/42): This repository's Test workflow skips the slowest tests that a payload claim lists and runs the rest; agents claim `test-macos-latest` with that payload and other checks in full, as the README describes - [@dblock](https://github.com/dblock).
 - [#46](https://github.com/dblock/already-tested/pull/46): Speed up the Coverage workflow by installing `cargo-llvm-cov` from its release binary and running the release fixture test only on Ubuntu - [@dblock](https://github.com/dblock).
+- [#54](https://github.com/dblock/already-tested/pull/54): Update serde to 1.0.230, because 1.0.229 was yanked - [@dblock](https://github.com/dblock).
 
 ### Fixed
 
