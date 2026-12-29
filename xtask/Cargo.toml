@@ -13,7 +13,7 @@ tempfile = "3.27.0"
 yaml-rust2 = "0.13.2"
 
 [dev-dependencies]
-rust-crate-release = "=0.1.2"
+rust-crate-release = "=0.8.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint_lib, values("general"))'] }
