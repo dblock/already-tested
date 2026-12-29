@@ -132,6 +132,44 @@ impl Repo {
         })
     }
 
+    fn azure(&self, input: &[u8], extra: &[(&str, Option<&str>)], args: &[&str]) -> Output {
+        let head = self.git(&["rev-parse", "HEAD"]);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_already-tested"));
+        command
+            .args([
+                "ci",
+                "--ci",
+                "azure-pipelines",
+                "--workflow",
+                "azure-pipelines.yml",
+            ])
+            .args(args)
+            .current_dir(self.path())
+            .env("BUILD_REASON", "PullRequest")
+            .env("BUILD_REPOSITORY_PROVIDER", "TfsGit")
+            .env_remove("GITHUB_OUTPUT")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .env("BUILD_SOURCEVERSION", &head)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (name, value) in extra {
+            if let Some(value) = value {
+                command.env(name, value);
+            } else {
+                command.env_remove(name);
+            }
+        }
+        let mut child = command.spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let _ = stdin.write_all(input);
+            });
+            child.wait_with_output().unwrap()
+        })
+    }
+
     fn index_file(&self, path: &str, mode: &str, bytes: &[u8]) {
         let oid =
             String::from_utf8(self.git_bytes(&["hash-object", "-w", "--stdin"], bytes)).unwrap();
@@ -411,6 +449,12 @@ fn invalid_policy_and_refs_fail_before_generating_a_claim() {
         "",
         "../test.yml",
         "/test.yml",
+        "pipelines/../test.yml",
+        "./test.yml",
+        "pipelines//test.yml",
+        "C:/test.yml",
+        "test.txt",
+        "test\n.yml",
         ".github/workflows/a/b.yml",
         ".github/workflows/a\\b.yml",
     ] {
@@ -471,6 +515,28 @@ fn invalid_policy_and_refs_fail_before_generating_a_claim() {
         options = repo.options();
         options.workflow_ref = Some(value.into());
         assert!(verify_claim(Some(&claim), &options).is_err());
+    }
+}
+
+#[test]
+fn repository_relative_pipeline_claims_bind_the_path_and_pipeline_bytes() {
+    let repo = Repo::new();
+    for workflow in ["azure-pipelines.yml", "pipelines/tests.yaml"] {
+        repo.write(workflow, "steps:\n- script: ./script/ci\n");
+    }
+    repo.commit();
+    for workflow in ["azure-pipelines.yml", "pipelines/tests.yaml"] {
+        let mut options = Options::new(repo.path(), workflow, "unit");
+        options.ci = Ci::AzurePipelines;
+        options.files = vec!["src/**".into()];
+        let claim = create_claim(&options).unwrap();
+        assert!(verify_claim(Some(&claim), &options).unwrap());
+        options.workflow = WORKFLOW.into();
+        assert!(!verify_claim(Some(&claim), &options).unwrap());
+        options.workflow = workflow.into();
+        repo.write(workflow, "steps:\n- script: ./script/different\n");
+        repo.commit();
+        assert!(!verify_claim(Some(&claim), &options).unwrap());
     }
 }
 
@@ -799,6 +865,54 @@ fn ci_defaults_to_github_and_preserves_the_action_compatibility_entry_point() {
 }
 
 #[test]
+fn ci_policy_is_shared_by_the_library_and_cli_without_changing_v1_bytes() {
+    let repo = Repo::new();
+    repo.write("azure-pipelines.yml", "steps: []\n");
+    repo.commit();
+    let mut options = Options::new(repo.path(), "azure-pipelines.yml", "unit");
+    assert!(
+        create_claim(&options)
+            .unwrap_err()
+            .to_string()
+            .contains(".github/workflows/")
+    );
+    options.ci = Ci::AzurePipelines;
+    let claim = create_claim(&options).unwrap();
+    assert!(verify_claim(Some(&claim), &options).unwrap());
+    let args = [
+        "claim",
+        "--workflow",
+        "azure-pipelines.yml",
+        "--check",
+        "unit",
+        "--raw",
+    ];
+    assert!(!repo.cli(&args).status.success());
+    let mut explicit = args.to_vec();
+    explicit.extend(["--ci", "azure-pipelines"]);
+    let result = repo.cli(&explicit);
+    assert!(result.status.success());
+    assert_eq!(String::from_utf8(result.stdout).unwrap().trim_end(), claim);
+    let result = repo.cli_input(
+        &[
+            "verify",
+            "--ci",
+            "azure-pipelines",
+            "--workflow",
+            "azure-pipelines.yml",
+            "--check",
+            "unit",
+        ],
+        claim.as_bytes(),
+    );
+    assert!(result.status.success());
+    options.workflow = WORKFLOW.into();
+    assert_eq!(create_claim(&options).unwrap(), repo.claim());
+    options.ci = Ci::GitHubActions;
+    assert_eq!(create_claim(&options).unwrap(), repo.claim());
+}
+
+#[test]
 fn github_ci_accepts_shared_options_without_overriding_the_executing_workflow() {
     let repo = Repo::new();
     let head = repo.git(&["rev-parse", "HEAD"]);
@@ -835,6 +949,391 @@ fn github_ci_accepts_shared_options_without_overriding_the_executing_workflow() 
         let (result, output) = repo.github(&args, serde_json::json!(repo.claim()), &head, &[]);
         assert!(result.status.success());
         assert_eq!(output, "skip=false\nsignature=none\npayload=\n");
+    }
+}
+
+/// Split the Azure adapter's output into its skip decision and log message.
+fn azure_decision(result: &Output) -> (bool, String) {
+    let output = String::from_utf8(result.stdout.clone()).unwrap();
+    let (message, skip) = output
+        .strip_prefix("already-tested: ")
+        .and_then(|rest| rest.split_once("\n##vso[task.setvariable variable=skip;isOutput=true]"))
+        .unwrap_or_else(|| panic!("unexpected output: {output}"));
+    assert!(!message.contains("##"), "{message}");
+    let skip = match skip {
+        "true\n" => true,
+        "false\n" => false,
+        _ => panic!("unexpected output: {output}"),
+    };
+    (skip, message.to_owned())
+}
+
+#[test]
+fn azure_verifies_the_queued_merge_not_pr_head_or_checkout() {
+    let repo = Repo::new();
+    repo.write("azure-pipelines.yml", "steps:\n- script: ./script/ci\n");
+    let base = repo.commit();
+    repo.write("src/add.rs", "tested source\n");
+    let source = repo.commit();
+    let mut options = Options::new(repo.path(), "azure-pipelines.yml", "unit");
+    options.ci = Ci::AzurePipelines;
+    let full_claim = create_claim(&options).unwrap();
+    options.files = vec!["src/**".into()];
+    let claim = create_claim(&options).unwrap();
+    repo.git(&["checkout", "-qb", "target", &base]);
+    repo.write("README.md", "target-only changes\n");
+    repo.commit();
+    repo.git(&["merge", "--no-ff", "-qm", "Merge source", &source]);
+    let merge = repo.git(&["rev-parse", "HEAD"]);
+    repo.write("README.md", "dirty checkout\n");
+    let status = repo.git(&["status", "--porcelain"]);
+    let index = fs::read(repo.path().join(".git/index")).unwrap();
+    let result = repo.azure(
+        claim.as_bytes(),
+        &[],
+        &["--check", "unit", "--files", "src/**"],
+    );
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+    assert!(azure_decision(&result).0);
+    assert_eq!(repo.git(&["status", "--porcelain"]), status);
+    assert_eq!(fs::read(repo.path().join(".git/index")).unwrap(), index);
+    let result = repo.azure(full_claim.as_bytes(), &[], &["--check", "unit"]);
+    assert!(result.status.success());
+    assert!(!azure_decision(&result).0);
+    repo.write("src/target.rs", "untested target change\n");
+    repo.commit();
+    let result = repo.azure(
+        claim.as_bytes(),
+        &[],
+        &["--check", "unit", "--files", "src/**"],
+    );
+    assert!(result.status.success());
+    assert!(!azure_decision(&result).0);
+    let merge_claim = create_claim(&options).unwrap();
+    repo.write(
+        "azure-pipelines.yml",
+        "steps:\n- script: ./script/changed\n",
+    );
+    repo.commit();
+    let result = repo.azure(
+        merge_claim.as_bytes(),
+        &[],
+        &["--check", "unit", "--files", "src/**"],
+    );
+    assert!(result.status.success());
+    assert!(!azure_decision(&result).0);
+    repo.git(&["checkout", "-qb", "new-source", &source]);
+    repo.write("src/add.rs", "newer PR source\n");
+    repo.commit();
+    let newer_claim = create_claim(&options).unwrap();
+    let result = repo.azure(
+        newer_claim.as_bytes(),
+        &[("BUILD_SOURCEVERSION", Some(&merge))],
+        &["--check", "unit", "--files", "src/**"],
+    );
+    assert!(result.status.success());
+    assert!(!azure_decision(&result).0);
+}
+
+#[test]
+fn azure_matches_scopes_and_runs_ci_on_errors_payloads_and_required_signatures() {
+    let repo = Repo::new();
+    repo.write("azure-pipelines.yml", "steps: []\n");
+    repo.commit();
+    let mut options = Options::new(repo.path(), "azure-pipelines.yml", "test-*");
+    options.ci = Ci::AzurePipelines;
+    options.files = vec!["src/**".into()];
+    let claim = create_claim(&options).unwrap();
+    options.payload = Some(already_tested::payload::digest(b"slow-test\n"));
+    let payload_claim = create_claim(&options).unwrap();
+    repo.write(".git/azure-claim.md", &claim);
+    let result = repo.azure(
+        b"",
+        &[],
+        &[
+            "--check",
+            "test-linux",
+            "--files",
+            "src/**",
+            "--body-file",
+            ".git/azure-claim.md",
+        ],
+    );
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+    assert!(azure_decision(&result).0);
+    // The template passes the check and files as INPUT_CHECK and INPUT_FILES, like the Action.
+    let inputs = [
+        ("INPUT_CHECK", Some("test-linux")),
+        ("INPUT_FILES", Some("\nsrc/**\n")),
+    ];
+    assert!(azure_decision(&repo.azure(claim.as_bytes(), &inputs, &[])).0);
+    assert!(!azure_decision(&repo.azure(claim.as_bytes(), &inputs[..1], &[])).0);
+    for (input, extra, message) in [
+        (
+            claim.as_bytes(),
+            vec![],
+            "Matching claim; duplicate tests may be skipped.",
+        ),
+        (
+            b"No claim.".as_slice(),
+            vec![],
+            "No verified claim; run CI normally.",
+        ),
+        (
+            claim.as_bytes(),
+            vec![("BUILD_REASON", Some("Manual"))],
+            "Not an Azure Repos PR build; run CI normally.",
+        ),
+        (
+            payload_claim.as_bytes(),
+            vec![],
+            "Matching claim with a payload, which Azure Pipelines doesn't support; run CI normally.",
+        ),
+        (
+            claim.as_bytes(),
+            vec![("BUILD_SOURCEVERSION", None)],
+            "BUILD_SOURCEVERSION is missing or is not a full commit ID. Running CI normally.",
+        ),
+    ] {
+        let result = repo.azure(
+            input,
+            &extra,
+            &["--check", "test-linux", "--files", "src/**"],
+        );
+        assert_eq!(azure_decision(&result).1, message, "{extra:?}");
+    }
+    for (input, extra, args) in [
+        (claim.as_bytes(), vec![], vec![]),
+        (b"No claim.".as_slice(), vec![], vec![]),
+        (b"<!-- already-tested:v1 nope -->", vec![], vec![]),
+        (b"\xff", vec![], vec![]),
+        (
+            claim.as_bytes(),
+            vec![("BUILD_REASON", Some("Manual"))],
+            vec![],
+        ),
+        (claim.as_bytes(), vec![("BUILD_REASON", None)], vec![]),
+        (
+            claim.as_bytes(),
+            vec![("BUILD_REPOSITORY_PROVIDER", Some("GitHub"))],
+            vec![],
+        ),
+        (
+            claim.as_bytes(),
+            vec![("BUILD_SOURCEVERSION", None)],
+            vec![],
+        ),
+        (
+            claim.as_bytes(),
+            vec![(
+                "BUILD_SOURCEVERSION",
+                Some("0000000000000000000000000000000000000000"),
+            )],
+            vec![],
+        ),
+        (claim.as_bytes(), vec![], vec!["--workflow", "../bad.yml"]),
+        (claim.as_bytes(), vec![], vec!["--body-file", "missing"]),
+        (claim.as_bytes(), vec![], vec!["--files", "missing"]),
+        (claim.as_bytes(), vec![], vec!["--check", "bad-["]),
+        (claim.as_bytes(), vec![], vec!["--json"]),
+        (claim.as_bytes(), vec![], vec!["--raw"]),
+        (claim.as_bytes(), vec![], vec!["--sign"]),
+        (claim.as_bytes(), vec![], vec!["--no-sign"]),
+        (claim.as_bytes(), vec![], vec!["--payload", "missing"]),
+        (claim.as_bytes(), vec![], vec!["--payload-ref", "refs/ci"]),
+        (payload_claim.as_bytes(), vec![], vec![]),
+        (
+            claim.as_bytes(),
+            vec![("INPUT_REQUIRE_SIGNATURE", Some("true"))],
+            vec![],
+        ),
+        (
+            claim.as_bytes(),
+            vec![("INPUT_REQUIRE_SIGNATURE", Some("invalid"))],
+            vec![],
+        ),
+    ] {
+        let result = repo.azure(input, &extra, &args);
+        assert!(result.status.success(), "{extra:?} {args:?}");
+        assert!(!azure_decision(&result).0, "{extra:?} {args:?}");
+    }
+    let result = repo.azure(&vec![b'x'; 1024 * 1024 + 1], &[], &[]);
+    assert!(result.status.success());
+    assert!(!azure_decision(&result).0);
+}
+
+/// Returns the template's inline PowerShell step that contains `marker`, without its indentation.
+#[cfg(windows)]
+fn azure_template_script(marker: &str) -> String {
+    let template = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/azure-pipelines.yml"),
+    )
+    .unwrap();
+    let lines: Vec<_> = template.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with("pwsh: |"))
+        .map(|(start, line)| {
+            let step = line.len() - line.trim_start().len();
+            let block: Vec<_> = lines[start + 1..]
+                .iter()
+                .take_while(|line| {
+                    line.is_empty() || line.len() - line.trim_start().len() > step + 2
+                })
+                .collect();
+            let indent = block[0].len() - block[0].trim_start().len();
+            block
+                .iter()
+                .map(|line| format!("{}\n", line.get(indent..).unwrap_or("")))
+                .collect::<String>()
+        })
+        .find(|script| script.contains(marker))
+        .unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn azure_template_gate_reads_prs_and_keeps_failures_on_normal_ci() {
+    let repo = Repo::new();
+    repo.write("azure-pipelines.yml", "steps: []\n");
+    repo.write("src/add.rs", "tested source\n");
+    let head = repo.commit();
+    let mut options = Options::new(repo.path(), "azure-pipelines.yml", "unit");
+    options.ci = Ci::AzurePipelines;
+    let claim = create_claim(&options).unwrap();
+    options.files = vec!["src/**".into()];
+    let files_claim = create_claim(&options).unwrap();
+    repo.write(
+        ".git/azure-gate.ps1",
+        &azure_template_script("SYSTEM_PULLREQUEST_PULLREQUESTID"),
+    );
+    for (body, failure, expected, message) in [
+        (
+            claim.as_str(),
+            "",
+            true,
+            "already-tested: Matching claim; duplicate tests may be skipped.",
+        ),
+        (
+            "No claim.",
+            "",
+            false,
+            "already-tested: No verified claim; run CI normally.",
+        ),
+        (
+            files_claim.as_str(),
+            "files",
+            true,
+            "already-tested: Matching claim; duplicate tests may be skipped.",
+        ),
+        (
+            files_claim.as_str(),
+            "",
+            false,
+            "already-tested: No verified claim; run CI normally.",
+        ),
+        (
+            claim.as_str(),
+            "api",
+            false,
+            "already-tested: Azure verification unavailable; run CI normally.",
+        ),
+        (
+            claim.as_str(),
+            "binary",
+            false,
+            "already-tested: Azure verification unavailable; run CI normally.",
+        ),
+        (
+            claim.as_str(),
+            "token",
+            false,
+            "already-tested: Azure verification unavailable; run CI normally.",
+        ),
+        (
+            claim.as_str(),
+            "source",
+            false,
+            "already-tested: BUILD_SOURCEVERSION is missing or is not a full commit ID. Running CI normally.",
+        ),
+        (
+            claim.as_str(),
+            "push",
+            false,
+            "already-tested: Not an Azure Repos PR build; run CI normally.",
+        ),
+    ] {
+        repo.write(".git/azure-body.md", body);
+        let mut command = Command::new("pwsh");
+        command
+            .args(["-NoProfile", "-Command", r#"
+function Invoke-RestMethod {
+    param($Uri, $Headers, $TimeoutSec)
+    if ($env:TEST_AZURE_FAILURE -eq "api") { throw "API unavailable" }
+    if ($Uri -cne "https://dev.azure.com/fixture/project/_apis/git/repositories/repository/pullrequests/7?api-version=7.1" -or
+        $Headers.Authorization -cne "Bearer fixture-token" -or $TimeoutSec -ne 30) {
+        throw "Unexpected request"
+    }
+    @{ description = [IO.File]::ReadAllText($env:TEST_AZURE_BODY) }
+}
+& ./.git/azure-gate.ps1
+"#])
+            .current_dir(repo.path())
+            .env("BUILD_REASON", "PullRequest")
+            .env("BUILD_REPOSITORY_PROVIDER", "TfsGit")
+            .env("BUILD_SOURCEVERSION", &head)
+            .env("SYSTEM_ACCESSTOKEN", "fixture-token")
+            .env("SYSTEM_COLLECTIONURI", "https://dev.azure.com/fixture/")
+            .env("SYSTEM_TEAMPROJECTID", "project")
+            .env("BUILD_REPOSITORY_ID", "repository")
+            .env("SYSTEM_PULLREQUEST_PULLREQUESTID", "7")
+            .env("ALREADY_TESTED_WORKFLOW", "azure-pipelines.yml")
+            .env("ALREADY_TESTED_CHECK", "unit")
+            .env("ALREADY_TESTED_FILES", "")
+            // Azure's task library deletes INPUT_* step variables; the gate must set its own.
+            .env("INPUT_CHECK", "other")
+            .env("INPUT_FILES", "missing")
+            .env("ALREADY_TESTED_BINARY", env!("CARGO_BIN_EXE_already-tested"))
+            .env("TEST_AZURE_FAILURE", failure)
+            .env("TEST_AZURE_BODY", repo.path().join(".git/azure-body.md"));
+        match failure {
+            "files" => {
+                command.env("ALREADY_TESTED_FILES", "src/**");
+            }
+            "binary" => {
+                command.env("ALREADY_TESTED_BINARY", repo.path().join("missing.exe"));
+            }
+            "token" => {
+                command.env_remove("SYSTEM_ACCESSTOKEN");
+            }
+            "source" => {
+                command.env_remove("BUILD_SOURCEVERSION");
+            }
+            "push" => {
+                command
+                    .env("BUILD_REASON", "IndividualCI")
+                    .env_remove("SYSTEM_PULLREQUEST_PULLREQUESTID");
+            }
+            _ => {}
+        }
+        let result = command.output().unwrap();
+        assert!(result.status.success(), "{failure}: {result:?}");
+        let output = String::from_utf8(result.stdout)
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert!(output.starts_with("##vso[task.setvariable variable=skip;isOutput=true]false\n"));
+        assert_eq!(
+            output.contains("##vso[task.setvariable variable=skip;isOutput=true]true\n"),
+            expected,
+            "{failure}: {output}"
+        );
+        assert!(
+            output.contains(&format!("{message}\n")),
+            "{failure}: {output}"
+        );
     }
 }
 

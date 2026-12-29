@@ -1,0 +1,57 @@
+# Verifies an already-tested claim in an Azure Repos PR description and sets `<name>.skip` to `true` when steps may be skipped.
+# Install or build already-tested in an earlier step. Any failure, including a missing binary, leaves `skip` false, so CI runs normally.
+# See docs/azure-pipelines.md.
+parameters:
+  # The pipeline file that is running.
+  - name: workflow
+    type: string
+  # The check name or glob the claim must cover.
+  - name: check
+    type: string
+    default: '*'
+  # Newline-separated Git pathspecs of the files the claim covers; empty covers every tracked file.
+  - name: files
+    type: string
+    default: ''
+  # The already-tested binary: a command on PATH or a path.
+  - name: binary
+    type: string
+    default: already-tested
+  # The step name; later steps read `variables['<name>.skip']`.
+  - name: name
+    type: string
+    default: tested
+  - name: displayName
+    type: string
+    default: Verify Local CI Claim
+
+steps:
+  - pwsh: |
+      # Run CI normally unless the native verifier publishes skip=true below.
+      $ErrorActionPreference = "Stop"
+      Write-Host "##vso[task.setvariable variable=skip;isOutput=true]false"
+      if (!$env:SYSTEM_PULLREQUEST_PULLREQUESTID) {
+          Write-Host "already-tested: Not an Azure Repos PR build; run CI normally."
+          exit 0
+      }
+      try {
+          $url = "$($env:SYSTEM_COLLECTIONURI.TrimEnd('/'))/$env:SYSTEM_TEAMPROJECTID/_apis/git/repositories/$env:BUILD_REPOSITORY_ID/pullrequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)?api-version=7.1"
+          $pr = Invoke-RestMethod -Uri $url -Headers @{
+              Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN"
+          } -TimeoutSec 30
+          # The task library deletes INPUT_* step variables, so set the inputs `ci` reads here.
+          $env:INPUT_CHECK = $env:ALREADY_TESTED_CHECK
+          $env:INPUT_FILES = $env:ALREADY_TESTED_FILES
+          $pr.description | & $env:ALREADY_TESTED_BINARY ci --ci azure-pipelines --workflow $env:ALREADY_TESTED_WORKFLOW
+      } catch {
+          Write-Host "already-tested: Azure verification unavailable; run CI normally."
+      }
+      exit 0
+    name: ${{ parameters.name }}
+    displayName: ${{ parameters.displayName }}
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      ALREADY_TESTED_WORKFLOW: ${{ parameters.workflow }}
+      ALREADY_TESTED_CHECK: ${{ parameters.check }}
+      ALREADY_TESTED_FILES: ${{ parameters.files }}
+      ALREADY_TESTED_BINARY: ${{ parameters.binary }}

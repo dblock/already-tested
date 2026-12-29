@@ -4,11 +4,11 @@
 
 Claims in a PR description are trusted statements that let CI skip work it would repeat against the same committed source and workflow. They are not execution evidence or a security boundary: anyone who can edit the description can write an unsigned claim. [Signed claims](#signed-claims) tie a claim to the PR author's GitHub signing keys, which only attributes the statement.
 
-The stable interfaces are `already-tested claim` and `already-tested verify`, the v1 claim/hash protocol, the signature comment, and the Action's inputs and string outputs: `skip` (`true` or `false`), `signature` (`verified`, `unverified`, or `none`), and `payload` (a file path, or empty). Project languages and toolchains are independent of this implementation. The JavaScript predecessor is [already-tested-js](https://github.com/dblock/already-tested-js).
+The stable interfaces are `already-tested claim`, `already-tested verify`, and `already-tested ci`, the v1 claim/hash protocol, the signature comment, and the Action's inputs and string outputs: `skip` (`true` or `false`), `signature` (`verified`, `unverified`, or `none`), and `payload` (a file path, or empty). Project languages and toolchains are independent of this implementation. The JavaScript predecessor is [already-tested-js](https://github.com/dblock/already-tested-js).
 
 Rust implements the shared library, CLI, and CI adapters. `already-tested ci` is the neutral CI entry point; `already-tested action` remains a fixed GitHub Actions entry point for compatibility, including for wrappers that select older binary releases. Git 2.29+ is the only external command needed for unsigned claims. Signing also runs the configured `gpg` or `ssh-keygen`, and the Action uses `curl` to read signing keys and payloads. The executable needs no Node/npm, Rust runtime, separate service, or test-runner adapter, and never runs tests.
 
-`Options.ci` and CLI `--ci` select `auto` or `github-actions`. The Rust `Ci` type defaults to `Auto`, which resolves to GitHub Actions, the only supported system; it never infers a system from remotes, workflow filenames, or repository contents. The selection controls workflow validation and adapter routing, not canonical claim bytes or hash framing.
+`Options.ci` and CLI `--ci` select `auto`, `github-actions`, or `azure-pipelines`. The Rust `Ci` type defaults to `Auto`, which resolves to GitHub Actions; Azure Pipelines is always selected explicitly, and the system is never inferred from the environment, remotes, workflow filenames, or repository contents. The selection controls workflow validation and adapter routing, not canonical claim bytes or hash framing.
 
 ## CLI and Claim Format
 
@@ -16,7 +16,7 @@ Rust implements the shared library, CLI, and CI adapters. `already-tested ci` is
 already-tested claim --workflow .github/workflows/test.yml --check unit
 ```
 
-Paths are repository-relative, even from a subdirectory. Workflows must be tracked `.yml`/`.yaml` files directly under `.github/workflows/`. Named check IDs are 1-128 ASCII letters, numbers, periods, underscores, colons, slashes, or hyphens, starting with a letter or number. Checks may also be case-sensitive globs in [globset syntax](https://docs.rs/globset/latest/globset/#syntax): `*`, `?`, character classes, ranges, negation, and brace alternatives. Backslash escaping is enabled on every platform, and ordinary wildcards match `/` too. Patterns are 1-128 ASCII characters without whitespace or control characters, and must match at least one valid named ID. Omitting `--check` defaults to `*`: a statement that all work covered by the workflow's gate ran.
+Paths are repository-relative, even from a subdirectory. Workflows must be tracked `.yml`/`.yaml` files; GitHub Actions requires files directly under `.github/workflows/`, while Azure Pipelines accepts repository-relative YAML paths without traversal. Named check IDs are 1-128 ASCII letters, numbers, periods, underscores, colons, slashes, or hyphens, starting with a letter or number. Checks may also be case-sensitive globs in [globset syntax](https://docs.rs/globset/latest/globset/#syntax): `*`, `?`, character classes, ranges, negation, and brace alternatives. Backslash escaping is enabled on every platform, and ordinary wildcards match `/` too. Patterns are 1-128 ASCII characters without whitespace or control characters, and must match at least one valid named ID. Omitting `--check` defaults to `*`: a statement that all work covered by the workflow's gate ran.
 
 See the [CLI options](docs/cli.md#options). Running without arguments prints usage.
 
@@ -38,7 +38,7 @@ The shared `verify_committed_claim` entry point validates the repository and pol
 
 ## File Selection and Hashing
 
-Omitting filters selects all tracked files. Otherwise both sides use the same Git pathspecs: repeated CLI `--files` and newline-separated Action `files`. Patterns are trimmed of ECMAScript whitespace, stripped of duplicates, and sorted by UTF-16 code units, as in JavaScript. Equivalent-looking policies remain distinct. Attribute-based pathspecs and selections matching no tracked files are errors.
+Omitting filters selects all tracked files. Otherwise both sides use the same Git pathspecs: repeated CLI `--files` and newline-separated Action and Azure template `files`. Patterns are trimmed of ECMAScript whitespace, stripped of duplicates, and sorted by UTF-16 code units, as in JavaScript. Equivalent-looking policies remain distinct. Attribute-based pathspecs and selections matching no tracked files are errors.
 
 ```sh
 already-tested claim --workflow .github/workflows/test.yml --check unit \
@@ -97,6 +97,12 @@ The Action binds a signature to the `pull_request.user` account by fetching its 
 Signed matching claims add a Verified or Unverified row to the job summary; lookup failures are Unverified, never errors. Without `require-signature`, labels never change the decision. With it, verification continues past unverified matches to any Verified one, and skipping also requires `author_association` OWNER, MEMBER, or COLLABORATOR. Invalid `require-signature` values run CI normally.
 
 Hashes do not prove execution, environment equivalence, external state, dependencies outside selected files, or compatibility with a newer base. Keep independent integration and platform checks and branch protection.
+
+## Azure Pipelines
+
+`ci --ci azure-pipelines` reads the PR description from `stdin` or `--body-file`, with the same limits as `verify`, and prints the Azure `skip` output variable. It can only skip for `BUILD_REASON=PullRequest` on Azure Repos (`BUILD_REPOSITORY_PROVIDER=TfsGit`). It verifies the queued merge commit in `BUILD_SOURCEVERSION`, which must be available locally, for both source and pipeline bytes; it never uses the PR head or checkout, and never fetches. Payload claims, `INPUT_REQUIRE_SIGNATURE=true`, and any error print `skip=false` and exit successfully; invalid arguments exit nonzero. Because the agent hides logging commands, it prints a readable `already-tested:` decision line first, escaped so it can't become a logging command.
+
+The step template `templates/azure-pipelines.yml` holds the gate inline, because Azure doesn't run scripts from template repositories. The pipeline installs the binary in an earlier step and passes its path. The gate sets `skip=false` first, reads the PR description through the REST API with `System.AccessToken`, and writes it to the binary's `stdin`, so any failure leaves CI running normally. It passes the check and files to the binary as `INPUT_CHECK` and `INPUT_FILES`, which `ci` reads for every CI system, rather than as arguments, which PowerShell on Linux and macOS would expand as globs. It sets them inside the script, because Azure's task library deletes `INPUT_*` step variables before the script runs. See the [Azure guide](docs/azure-pipelines.md) for setup and limits.
 
 ## Binary Distribution
 

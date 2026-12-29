@@ -60,14 +60,14 @@ already-tested agent-instructions update --force
 
 ## CI Selection
 
-`claim`, `verify`, and `ci` accept `--ci auto` (the default) or `--ci github-actions`. GitHub Actions is the only supported system, so `auto` always selects it, in CI and locally. It does not look at remotes, workflow filenames, or repository contents.
+`claim`, `verify`, and `ci` accept `--ci auto` (the default), `--ci github-actions`, or `--ci azure-pipelines`. `auto` always selects GitHub Actions, in CI and locally; it doesn't look at environment variables, remotes, workflow filenames, or repository contents. Select Azure Pipelines explicitly:
 
 ```sh
 already-tested claim --ci github-actions --workflow .github/workflows/test.yml --check test-linux
-already-tested verify --ci auto --workflow .github/workflows/test.yml --check test-linux < claim.md
+already-tested claim --ci azure-pipelines --workflow azure-pipelines.yml --check test-linux
 ```
 
-The CI system controls workflow validation and which adapter runs, not the v1 claim or hash format.
+The CI system controls workflow validation and which adapter runs, not the v1 claim or hash format. GitHub Actions workflows must be directly under `.github/workflows/`; Azure Pipelines accepts any repository-relative YAML path.
 
 ### Rust API
 
@@ -107,13 +107,13 @@ Copy the entire expandable output into the PR description, not into a comment or
 ## Options
 
 ```text
-already-tested claim --workflow <path> [--check <name-or-glob>] [options]
+already-tested claim --workflow <path> [--ci <system>] [--check <name-or-glob>] [options]
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--ci <system>` | `auto` (default) or `github-actions`; automatic selection resolves to GitHub Actions |
-| `--workflow <path>` | Required tracked `.yml`/`.yaml` file directly under `.github/workflows/`; paths are repository-relative |
+| `--ci <system>` | `auto` (default), `github-actions`, or `azure-pipelines`; `auto` selects GitHub Actions |
+| `--workflow <path>` | Required tracked `.yml`/`.yaml` file; GitHub Actions requires `.github/workflows/`, while Azure accepts repository-relative paths |
 | `--check <name-or-glob>` | Named check or glob; defaults to `*` when omitted |
 | `--files <pattern>` | Repeat to select tracked files; omitted means all tracked files |
 | `--summary <text>` | Expandable label; default `<check> - passed`, or `All workflow checks - passed` for `*` |
@@ -213,3 +213,5 @@ Claims contain one combined digest, not a list of files, so a non-match can't sa
 `already-tested ci` publishes a skip decision through the selected CI system. It accepts `--ci`, `--workflow`, `--check`, repeated `--files`, and `--body-file`, but not claim display options or `--json`.
 
 On GitHub Actions, the event supplies the source, description, and executing workflow, and omitted check and file options come from the Action inputs. An explicit `--workflow` must be the executing workflow. `already-tested action` remains as a fixed GitHub Actions entry point for existing binary releases and wrappers.
+
+For Azure Pipelines, `already-tested ci --ci azure-pipelines --workflow azure-pipelines.yml --check test-linux` reads the description from `stdin` or `--body-file` and emits the Azure `skip` output variable. See the [Azure Pipelines guide](azure-pipelines.md) for the step template and its limits.

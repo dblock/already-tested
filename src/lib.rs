@@ -228,10 +228,22 @@ struct Snapshot {
 }
 
 fn validate_identity(options: &Options) -> Result<check::Scope> {
-    options.ci.resolve()?;
-    if !Regex::new(r"^\.github/workflows/[^/\\\x00\r\n]+\.ya?ml$")
+    let workflow = options.workflow.as_str();
+    if options.ci.resolve()? == Ci::AzurePipelines {
+        if !Regex::new(r"^[^\\:\p{Cc}]+\.ya?ml$")
+            .unwrap()
+            .is_match(workflow)
+            || workflow
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
+            return fail(
+                "workflow must be a repository-relative .yml or .yaml path without traversal.",
+            );
+        }
+    } else if !Regex::new(r"^\.github/workflows/[^/\\\x00\r\n]+\.ya?ml$")
         .unwrap()
-        .is_match(&options.workflow)
+        .is_match(workflow)
     {
         return fail("workflow must be a file under .github/workflows/ ending in .yml or .yaml.");
     }
