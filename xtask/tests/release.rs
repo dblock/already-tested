@@ -4,7 +4,7 @@ use rust_crate_release::{
     changelog::{Changelog, KeepAChangelog},
     engine::CommandValidator,
     package::{CargoPackage, PackageProject},
-    testing::{CopySelection, GitProject, ReleaseFixture},
+    testing::{CopySelection, GitProject, ReleaseTestProject},
 };
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -186,7 +186,7 @@ fn release_fixture_updates_metadata_and_native_uploads_recover_without_overwriti
     )?;
     git(&project, &["push", "origin", "master"])?;
     assert!(git(&project, &["status", "--porcelain"])?.is_empty());
-    let mut fixture = ReleaseFixture::new(project)?;
+    let mut fixture = ReleaseTestProject::new(project)?;
     fixture.configure_workflow(|workflow| {
         workflow.components.validator = Arc::new(CommandValidator {
             commands: vec![
